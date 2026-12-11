@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from "react";
-import "./admin.css";
+import "./styles/contractor.css";
 export default function ContractorApp({api}){
   const [user,setUser]=useState(null),[ready,setReady]=useState(false),[jobs,setJobs]=useState([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[filter,setFilter]=useState("ALL");
   async function load(){setBusy(true);setError("");try{setJobs(await api("contractor/jobs/"));}catch(e){setError(e.message);}finally{setBusy(false);}}

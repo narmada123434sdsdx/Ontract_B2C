@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import "./style.css";
-import ContractorApp from "./ContractorApp.jsx";
-import AdminApp from "./AdminApp.jsx";
+import "./styles/style.css";
+import ContractorApp from "../contractor/ContractorApp.jsx";
+import AdminApp from "../admin/AdminApp.jsx";
 const rupees = (v) => "₹" + Number(v).toLocaleString("en-IN");
 async function api(path, data) {
     const token = document.cookie.split("; ").find(c => c.startsWith("csrftoken="))?.split("=")[1] || "";

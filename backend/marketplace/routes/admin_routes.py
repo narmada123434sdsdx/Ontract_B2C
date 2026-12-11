@@ -1,0 +1,256 @@
+from django.contrib.auth import login
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
+from django.http import Http404, JsonResponse
+from django.views.decorators.csrf import ensure_csrf_cookie, csrf_protect
+from django.views.decorators.http import require_POST
+from rest_framework import serializers
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.response import Response
+
+from ..models import Service
+from ..serializers import BookingSerializer, CategorySerializer
+from ..services import account_service, admin_service, booking_service, catalog_service, contractor_service
+from ..services.service_errors import RecordNotFound, WorkflowError
+from .common import IsMarketplaceAdmin, body, service_error_response, user_data
+
+
+@require_POST
+@csrf_protect
+def admin_register(request):
+    data = body(request)
+    try:
+        user = account_service.register_first_admin(
+            data.get("username"), data.get("name"), data.get("email"), data.get("password")
+        )
+    except ValidationError as error:
+        return JsonResponse({"detail": " ".join(error.messages)}, status=400)
+    except WorkflowError as error:
+        return JsonResponse({"detail": error.detail}, status=error.status_code)
+    except IntegrityError:
+        return JsonResponse({"detail": "Username already registered."}, status=409)
+    login(request, user)
+    return JsonResponse({"user": user_data(user)}, status=201)
+
+
+@require_POST
+@csrf_protect
+def admin_sign_in(request):
+    data = body(request)
+    user = account_service.authenticate_admin(
+        request, data.get("username"), data.get("password")
+    )
+    if not user:
+        return JsonResponse({"detail": "Invalid administrator credentials."}, status=403)
+    login(request, user)
+    return JsonResponse({"user": user_data(user)})
+
+
+@ensure_csrf_cookie
+def admin_session(request):
+    user = request.user
+    return JsonResponse({
+        "user": user_data(user) if IsMarketplaceAdmin().has_permission(request, None) else None
+    })
+
+
+class AdminServiceSerializer(serializers.ModelSerializer):
+    category = serializers.PrimaryKeyRelatedField(queryset=catalog_service.categories_queryset())
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    duration_minutes = serializers.IntegerField(min_value=1)
+    commission_percent = serializers.DecimalField(
+        max_digits=5, decimal_places=2, min_value=0, max_value=100, required=False
+    )
+    active = serializers.BooleanField(default=False)
+
+    class Meta:
+        model = Service
+        fields = [
+            "id", "category", "category_name", "name", "description",
+            "specifications", "price", "commission_percent", "duration_minutes", "active",
+        ]
+
+    def create(self, validated_data):
+        return catalog_service.create_service(validated_data)
+
+    def update(self, instance, validated_data):
+        return catalog_service.update_service(instance, validated_data)
+
+
+@api_view(["GET"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_overview(request):
+    return Response(admin_service.overview())
+
+
+@api_view(["GET"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_bookings(request):
+    rows = admin_service.bookings()
+    return Response([
+        {
+            **BookingSerializer(booking).data,
+            "customer_name": str(booking.customer),
+            "customer_email": booking.customer.email,
+            "contractor_id": booking.contractor_id,
+            "contractor_name": str(booking.contractor) if booking.contractor_id else None,
+            "category_id": booking.service.category_id,
+        }
+        for booking in rows
+    ])
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_booking_status(request, pk):
+    try:
+        booking = booking_service.set_admin_booking_status(pk, request.data.get("status"))
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+    return Response(BookingSerializer(booking).data)
+
+
+@api_view(["GET"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_customers(request):
+    return Response([
+        {
+            "id": customer.pk,
+            "name": str(customer),
+            "email": customer.email,
+            "active": customer.user.is_active,
+            "booking_count": customer.booking_count,
+        }
+        for customer in admin_service.customers()
+    ])
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_services(request):
+    if request.method == "GET":
+        rows = catalog_service.list_admin_services()
+        return Response(AdminServiceSerializer(rows, many=True).data)
+    serializer = AdminServiceSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response(serializer.data, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_service_update(request, pk):
+    instance = catalog_service.get_service(pk)
+    if instance is None:
+        raise Http404
+    serializer = AdminServiceSerializer(instance, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response(serializer.data)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_categories(request):
+    if request.method == "GET":
+        return Response(CategorySerializer(catalog_service.list_categories(), many=True).data)
+    serializer = CategorySerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response(serializer.data, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_category_update(request, pk):
+    instance = catalog_service.get_category(pk)
+    if instance is None:
+        raise Http404
+    serializer = CategorySerializer(instance, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response(serializer.data)
+
+
+class ContractorCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150)
+    email = serializers.EmailField(max_length=150)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    phone = serializers.RegexField(r"^[0-9]{10}$")
+    category = serializers.PrimaryKeyRelatedField(queryset=catalog_service.categories_queryset())
+
+    def validate(self, attrs):
+        try:
+            contractor_service.validate_contractor(attrs)
+        except ValidationError as error:
+            detail = error.message_dict if hasattr(error, "message_dict") else error.messages[0]
+            raise serializers.ValidationError(detail)
+        return attrs
+
+    def create(self, attrs):
+        return contractor_service.create_contractor(attrs)
+
+
+def contractor_data(contractor):
+    return {
+        "id": contractor.pk,
+        "name": str(contractor),
+        "email": contractor.user.email,
+        "phone": contractor.phone,
+        "category_id": contractor.category_id,
+        "category_name": contractor.category.name,
+        "active": contractor.user.is_active,
+    }
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_contractors(request):
+    if request.method == "GET":
+        return Response([contractor_data(row) for row in admin_service.contractors()])
+    serializer = ContractorCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        contractor = serializer.save()
+    except IntegrityError:
+        return Response({"detail": "Email already registered."}, status=409)
+    return Response(contractor_data(contractor), status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_assign(request, pk):
+    class AssignmentSerializer(serializers.Serializer):
+        contractor_id = serializers.IntegerField(min_value=1, required=False)
+
+    serializer = AssignmentSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        booking = contractor_service.assign_booking(
+            pk, serializer.validated_data.get("contractor_id")
+        )
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+    return Response(BookingSerializer(booking).data)
+
+
+@api_view(["GET"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_finance(request):
+    rows = admin_service.finance()
+    return Response([
+        {
+            "id": booking.id,
+            "customer_name": str(booking.customer),
+            "contractor_name": str(booking.contractor),
+            "amount": booking.price,
+            "commission": booking.commission_amount,
+            "provider_amount": booking.provider_amount,
+            "reference": str(booking.payment.reference),
+            "settlement_status": (
+                "DEMO_SETTLED" if admin_service.booking_has_settlement(booking) else "PENDING"
+            ),
+        }
+        for booking in rows
+    ])
