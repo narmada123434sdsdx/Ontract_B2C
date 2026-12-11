@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
-from ..models import Booking, BookingAssignment, Contractor
+from ..models import Booking, BookingAssignment, Contractor, ContractorApplication
 from .booking_repository import save_booking
 
 
@@ -11,6 +11,35 @@ def create_contractor(name, email, password, phone, category):
             username=email, email=email, first_name=name, password=password
         )
         return Contractor.objects.create(user=user, category=category, phone=phone)
+
+
+def create_contractor_application(name, email, password, phone, category):
+    with transaction.atomic():
+        user = get_user_model()(
+            username=email,
+            email=email,
+            first_name=name,
+            is_active=False,
+        )
+        user.set_password(password)
+        user.save()
+        return ContractorApplication.objects.create(
+            user=user,
+            category=category,
+            phone=phone,
+        )
+
+
+def contractor_applications():
+    return ContractorApplication.objects.select_related(
+        "user", "category", "reviewed_by"
+    ).order_by("-created_at")
+
+
+def lock_contractor_application(pk):
+    return ContractorApplication.objects.select_for_update().select_related(
+        "user", "category"
+    ).filter(pk=pk).first()
 
 
 def lock_eligible_contractor(booking, contractor_id=None):

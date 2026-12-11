@@ -1,19 +1,53 @@
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie, csrf_protect
 from django.views.decorators.http import require_POST
+from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from ..serializers import BookingSerializer
-from ..services import account_service, contractor_service
+from ..services import account_service, catalog_service, contractor_service
 from ..services.service_errors import RecordNotFound, WorkflowError
 from ..jwt_sessions import start_session
 from .request_helpers import portal_session, IsContractor, body, service_error_response, user_data
 
 
+class ContractorSignupSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150)
+    email = serializers.EmailField(max_length=150)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    phone = serializers.RegexField(r"^[0-9]{10}$")
+    category = serializers.PrimaryKeyRelatedField(queryset=catalog_service.categories_queryset())
+
+    def create(self, attrs):
+        return contractor_service.submit_contractor_application(attrs)
+
+
 @ensure_csrf_cookie
 def contractor_session(request):
     return portal_session(request, IsContractor())
+
+
+@require_POST
+@csrf_protect
+def contractor_register(request):
+    serializer = ContractorSignupSerializer(data=body(request))
+    if not serializer.is_valid():
+        return JsonResponse(serializer.errors, status=400)
+    try:
+        application = serializer.save()
+    except ValidationError as error:
+        if hasattr(error, "message_dict"):
+            return JsonResponse(error.message_dict, status=400)
+        return JsonResponse({"detail": " ".join(error.messages)}, status=400)
+    except IntegrityError:
+        return JsonResponse({"detail": "Email already registered."}, status=409)
+    return JsonResponse({
+        "status": application.status,
+        "detail": "Application submitted for review. You can sign in after approval.",
+    }, status=201)
 
 
 @require_POST

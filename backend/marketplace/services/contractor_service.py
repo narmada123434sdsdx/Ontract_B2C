@@ -2,9 +2,10 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from ..repositories import account_repository, booking_repository, contractor_repository
-from ..models import Booking
+from ..models import Booking, Contractor, ContractorApplication
 from .service_errors import RecordNotFound, WorkflowError
 
 
@@ -27,6 +28,49 @@ def create_contractor(attrs):
         attrs["phone"],
         attrs["category"],
     )
+
+
+def submit_contractor_application(attrs):
+    validate_contractor(attrs)
+    return contractor_repository.create_contractor_application(
+        attrs["name"],
+        attrs["email"].strip().lower(),
+        attrs["password"],
+        attrs["phone"],
+        attrs["category"],
+    )
+
+
+def contractor_applications():
+    return contractor_repository.contractor_applications()
+
+
+def review_contractor_application(pk, action, reviewer):
+    with transaction.atomic():
+        application = contractor_repository.lock_contractor_application(pk)
+        if application is None:
+            raise RecordNotFound
+        if application.status != ContractorApplication.Status.PENDING:
+            raise WorkflowError("This application has already been reviewed.", status_code=409)
+
+        if action == "approve":
+            Contractor.objects.create(
+                user=application.user,
+                category=application.category,
+                phone=application.phone,
+            )
+            application.user.is_active = True
+            application.user.save(update_fields=["is_active"])
+            application.status = ContractorApplication.Status.APPROVED
+        elif action == "deny":
+            application.status = ContractorApplication.Status.DENIED
+        else:
+            raise WorkflowError("Choose approve or deny.")
+
+        application.reviewed_at = timezone.now()
+        application.reviewed_by = reviewer
+        application.save(update_fields=["status", "reviewed_at", "reviewed_by"])
+    return application
 
 
 def booking_jobs(contractor):

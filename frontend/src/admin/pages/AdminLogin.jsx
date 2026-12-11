@@ -1,2 +1,16 @@
 import React from "react";
-export default function AdminLogin({isSignup, signUp, signIn, error, busy}) { return (<div className="ad-login"><div className="ad-login-card"><div className="ad-logo">ontract<span>.</span><small>ADMINISTRATION</small></div><h1>{isSignup?"Create administrator account":"Welcome back"}</h1><p>{isSignup?"Register the first administrator for this site.":"Sign in with your administrator account."}</p><form onSubmit={isSignup?signUp:signIn}>{isSignup&&<><label>Full name<input name="name" autoComplete="name" maxLength={150} required/></label><label>Email<input type="email" name="email" autoComplete="email" maxLength={254} required/></label></>}<label>Admin username<input name="username" autoComplete="username" maxLength={150} required placeholder="Enter username"/></label><label>Password<input type="password" name="password" autoComplete={isSignup?"new-password":"current-password"} minLength={isSignup?8:undefined} required/></label>{error&&<div className="ad-error" role="alert">{error}</div>}<button className="ad-primary" disabled={busy}>{busy?"Please wait…":isSignup?"Create admin account":"Sign in to dashboard"}</button></form>{isSignup?<a href="/admin/login">Already have an admin account? Sign in</a>:<><a href="/admin/signup">Sign up as the first admin</a><br/><a href="/">← Customer website</a></>}</div></div>); }
+export default function AdminLogin({signIn, error, busy}) {
+    return <div className="ad-login"><div className="ad-login-card">
+        <div className="ad-logo">ontract<span>.</span><small>ADMINISTRATION</small></div>
+        <h1>Welcome back</h1>
+        <p>Sign in with your administrator account.</p>
+        <form onSubmit={signIn}>
+            <label>Admin username<input name="username" autoComplete="username" maxLength={150} required placeholder="Enter username"/></label>
+            <label>Password<input type="password" name="password" autoComplete="current-password" required/></label>
+            {error&&<div className="ad-error" role="alert">{error}</div>}
+            <button className="ad-primary" disabled={busy}>{busy?"Please wait…":"Sign in to dashboard"}</button>
+        </form>
+        <p className="ad-login-note">Administrator accounts are created by a signed-in administrator.</p>
+        <a href="/">← Customer website</a>
+    </div></div>;
+}

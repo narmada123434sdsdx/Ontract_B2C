@@ -4,7 +4,6 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
 from ..repositories import account_repository
-from .service_errors import WorkflowError
 
 
 def register_customer(email, name, password):
@@ -21,27 +20,36 @@ def register_customer(email, name, password):
     return account_repository.create_customer(username, full_name, password)
 
 
-def register_first_admin(username, name, email, password):
-    try:
-        if not all(isinstance(value, str) for value in (username, name, email, password)):
-            raise ValidationError("Provide a username, name, email and password.")
-        username, full_name, normalized_email = username.strip(), name.strip(), email.strip().lower()
-        if not username or len(username) > 150 or not full_name or len(full_name) > 150 or len(normalized_email) > 254:
-            raise ValidationError("Provide a valid username, name and email.")
-        validate_email(normalized_email)
-        user = get_user_model()(
-            username=username, email=normalized_email, first_name=full_name, is_staff=True
-        )
-        validate_password(password, user)
-    except ValidationError:
-        raise
-    user = account_repository.create_first_admin(username, full_name, normalized_email, password)
-    if user is None:
-        raise WorkflowError(
-            "Administrator signup is closed because an admin account already exists.",
-            status_code=403,
-        )
-    return user
+def create_admin(username, name, email, password):
+    if not all(isinstance(value, str) for value in (username, name, email, password)):
+        raise ValidationError("Provide a username, name, email and password.")
+
+    username, full_name, normalized_email = username.strip(), name.strip(), email.strip().lower()
+    if (
+        not username
+        or len(username) > 150
+        or not full_name
+        or len(full_name) > 150
+        or not normalized_email
+        or len(normalized_email) > 254
+    ):
+        raise ValidationError("Provide a valid username, name and email.")
+
+    validate_email(normalized_email)
+    if account_repository.username_exists(username, case_insensitive=True):
+        raise ValidationError("Username already registered.")
+    if get_user_model().objects.filter(email__iexact=normalized_email).exists():
+        raise ValidationError("Email already registered.")
+
+    user = get_user_model()(
+        username=username,
+        email=normalized_email,
+        first_name=full_name,
+        is_staff=True,
+    )
+    user.full_clean(exclude=["password"])
+    validate_password(password, user)
+    return account_repository.create_admin(username, full_name, normalized_email, password)
 
 
 def authenticate_customer(request, email, password):

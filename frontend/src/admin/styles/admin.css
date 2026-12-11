@@ -39,6 +39,9 @@
 .admin-portal .ad-status{display:inline-block;font-size:10px;font-weight:800;padding:6px 9px;border-radius:20px;background:#e4f2e7;color:#256747}
 .admin-portal .ad-status.pending{background:#fff0d2;color:#986415}
 .admin-portal .ad-status.cancelled{background:#fce9e7;color:#a34e49}
+.admin-portal .ad-status.denied{background:#fce9e7;color:#a34e49}
+.admin-portal .ad-review-actions{display:flex;gap:8px}
+.admin-portal .ad-review-actions .ad-deny{color:#a34e49;border-color:#e8c1bc}
 .admin-portal .ad-empty{text-align:center;padding:28px;color:#71847d}
 .admin-portal .ad-shell input:not([type=checkbox]),.admin-portal .ad-shell select,.admin-portal .ad-shell textarea,.admin-portal .ad-login input{border:1px solid #ccdcd3;border-radius:7px;padding:10px;color:#173c34;background:white;font:inherit;max-width:100%}
 .admin-portal .ad-error{padding:12px;background:#fce7e3;color:#9f332d;border-radius:8px;margin-bottom:15px}
@@ -53,6 +56,14 @@
 .admin-portal .ad-edit-actions{display:flex;justify-content:flex-end;gap:10px}
 .admin-portal .ad-edit textarea{min-height:70px}
 .admin-portal .ad-edit input[type=checkbox]{width:18px;height:18px}
+.admin-portal .ad-admin-users{max-width:760px}
+.admin-portal .ad-admin-users .ad-panel-title{align-items:flex-start}
+.admin-portal .ad-admin-users .ad-panel-title p{margin:8px 0 0;color:#71847d;font-size:13px}
+.admin-portal .ad-admin-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:0 19px 22px}
+.admin-portal .ad-admin-form label{display:grid;gap:7px;font-size:13px;font-weight:700}
+.admin-portal .ad-admin-form input{width:100%}
+.admin-portal .ad-admin-form .ad-error,.admin-portal .ad-admin-form .ad-success,.admin-portal .ad-admin-form .ad-primary{grid-column:1/-1}
+.admin-portal .ad-success{padding:12px;background:#e4f2e7;color:#256747;border-radius:8px}
 .admin-portal .ad-shell button:disabled,.admin-portal .ad-login button:disabled{opacity:.6;cursor:wait}
 @media(max-width:760px){.admin-portal .ad-shell{display:block}
 .admin-portal .ad-sidebar{width:auto;min-height:0;padding:15px;display:flex;flex-wrap:wrap;gap:6px}
@@ -64,4 +75,5 @@
 .admin-portal .ad-top{padding:15px}
 .admin-portal .ad-heading h1{font-size:24px}
 .admin-portal .ad-account span{display:none}
+.admin-portal .ad-admin-form{grid-template-columns:1fr}
 }

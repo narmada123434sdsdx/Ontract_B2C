@@ -15,8 +15,8 @@ urlpatterns = [
 
 urlpatterns += [
     path("admin/session/", admin_routes.admin_session),
-    path("admin/register/", admin_routes.admin_register),
     path("admin/login/", admin_routes.admin_sign_in),
+    path("admin/admins/", admin_routes.admin_admins),
     path("admin/overview/", admin_routes.admin_overview),
     path("admin/bookings/", admin_routes.admin_bookings),
     path("admin/bookings/<int:pk>/status/", admin_routes.admin_booking_status),
@@ -26,6 +26,8 @@ urlpatterns += [
     path("admin/categories/", admin_routes.admin_categories),
     path("admin/categories/<int:pk>/", admin_routes.admin_category_update),
     path("admin/contractors/", admin_routes.admin_contractors),
+    path("admin/contractor-applications/", admin_routes.admin_contractor_applications),
+    path("admin/contractor-applications/<int:pk>/review/", admin_routes.admin_review_contractor_application),
     path("admin/bookings/<int:pk>/assign/", admin_routes.admin_assign),
     path("admin/bookings/<int:pk>/settle-demo/", payment_routes.demo_settlement),
     path("admin/finance/", admin_routes.admin_finance),
@@ -33,6 +35,7 @@ urlpatterns += [
 
 urlpatterns += [
     path("contractor/session/", contractor_routes.contractor_session),
+    path("contractor/register/", contractor_routes.contractor_register),
     path("contractor/login/", contractor_routes.contractor_login),
     path("contractor/jobs/", contractor_routes.contractor_jobs),
     path("contractor/jobs/<int:pk>/action/", contractor_routes.contractor_action),

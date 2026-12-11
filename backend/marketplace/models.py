@@ -43,6 +43,34 @@ class Contractor(models.Model):
     def __str__(self): return self.user.first_name or self.user.username
 
 
+class ContractorApplication(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        APPROVED = "APPROVED", "Approved"
+        DENIED = "DENIED", "Denied"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="contractor_application",
+    )
+    category = models.ForeignKey(Category, on_delete=models.PROTECT)
+    phone = models.CharField(max_length=15)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_contractor_applications",
+    )
+
+    def __str__(self):
+        return f"{self.user} contractor application ({self.status})"
+
+
 class Booking(models.Model):
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending"

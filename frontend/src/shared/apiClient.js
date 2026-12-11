@@ -1,7 +1,7 @@
 import { store } from "../redux/store";
 import { clearSession } from "../redux/authActions";
 
-const credentials = /^(?:(?:admin|contractor)\/)?(?:login|register)\/$/;
+const credentials = /^(?:contractor\/)?(?:login|register)\/$/;
 const sessionEndpoint = /^(?:(?:admin|contractor)\/)?session\/$/;
 const publicCatalog = /^(categories|services)\/$/;
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("ontract-auth");
