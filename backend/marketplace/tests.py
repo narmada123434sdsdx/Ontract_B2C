@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.utils import timezone
-from ..models import Category, Service, Booking, Customer, AdminProfile
+from .models import Category, Service, Booking, Customer, AdminProfile
 
 class MarketplaceTests(TestCase):
     def setUp(self):
@@ -109,7 +109,7 @@ class MarketplaceTests(TestCase):
 
     def test_contractor_assignment_and_access(self):
         from datetime import time
-        from ..models import Contractor
+        from .models import Contractor
         User = get_user_model()
         customer = User.objects.create_user(username="buyer", password="Customer!4589")
         admin = User.objects.create_superuser(username="operator", password="Admin!Pass4589")
@@ -155,7 +155,7 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.post(pay,{},buyer).status_code,200)
         self.assertEqual(self.post(settle,{}).json()["status"],"COMPLETED")
         self.assertEqual(self.post(settle,{}).status_code,200)
-        from ..models import Payment, ProviderSettlement, Review
+        from .models import Payment, ProviderSettlement, Review
         self.assertEqual(Payment.objects.get(booking=b).amount,500)
         self.assertEqual(Payment.objects.count(),1)
         self.assertEqual(ProviderSettlement.objects.count(),1)

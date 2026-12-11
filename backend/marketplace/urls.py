@@ -1,5 +1,5 @@
 from django.urls import path
-from . import admin_routes, contractor_routes, customer_routes, payment_routes
+from .routes import admin_routes, contractor_routes, customer_routes, payment_routes
 
 urlpatterns = [
     path("session/", customer_routes.session_info),

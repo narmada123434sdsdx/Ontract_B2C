@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from ..serializers import BookingSerializer
 from ..services import account_service, payment_service
 from ..services.service_errors import RecordNotFound, WorkflowError
-from .common import IsCustomer, IsMarketplaceAdmin, service_error_response
+from .request_helpers import IsCustomer, IsMarketplaceAdmin, service_error_response
 
 
 @api_view(["POST"])

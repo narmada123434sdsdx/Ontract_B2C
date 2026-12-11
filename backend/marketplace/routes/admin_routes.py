@@ -12,7 +12,7 @@ from ..models import Service
 from ..serializers import BookingSerializer, CategorySerializer
 from ..services import account_service, admin_service, booking_service, catalog_service, contractor_service
 from ..services.service_errors import RecordNotFound, WorkflowError
-from .common import IsMarketplaceAdmin, body, service_error_response, user_data
+from .request_helpers import IsMarketplaceAdmin, body, service_error_response, user_data
 
 
 @require_POST
