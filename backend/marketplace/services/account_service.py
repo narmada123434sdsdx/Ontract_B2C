@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
-from .. import repositories
+from ..repositories import account_repository
 from .service_errors import WorkflowError
 
 
@@ -18,7 +18,7 @@ def register_customer(email, name, password):
         validate_password(password, user)
     except ValidationError:
         raise
-    return repositories.create_customer(username, full_name, password)
+    return account_repository.create_customer(username, full_name, password)
 
 
 def register_first_admin(username, name, email, password):
@@ -35,7 +35,7 @@ def register_first_admin(username, name, email, password):
         validate_password(password, user)
     except ValidationError:
         raise
-    user = repositories.create_first_admin(username, full_name, normalized_email, password)
+    user = account_repository.create_first_admin(username, full_name, normalized_email, password)
     if user is None:
         raise WorkflowError(
             "Administrator signup is closed because an admin account already exists.",
@@ -46,40 +46,40 @@ def register_first_admin(username, name, email, password):
 
 def authenticate_customer(request, email, password):
     user = authenticate(request, username=str(email or "").strip().lower(), password=password)
-    if user is None or user.is_staff or repositories.has_contractor_profile(user) or not repositories.has_customer_profile(user):
+    if user is None or user.is_staff or account_repository.has_contractor_profile(user) or not account_repository.has_customer_profile(user):
         return None
     return user
 
 
 def authenticate_admin(request, username, password):
     user = authenticate(request, username=str(username or "").strip(), password=password)
-    if not user or not user.is_active or not user.is_staff or not repositories.has_admin_profile(user):
+    if not user or not user.is_active or not user.is_staff or not account_repository.has_admin_profile(user):
         return None
     return user
 
 
 def authenticate_contractor(request, email, password):
     user = authenticate(request, username=str(email or "").strip().lower(), password=password)
-    if user is None or user.is_staff or not repositories.has_contractor_profile(user):
+    if user is None or user.is_staff or not account_repository.has_contractor_profile(user):
         return None
     return user
 
 
 def has_admin_profile(user):
-    return repositories.has_admin_profile(user)
+    return account_repository.has_admin_profile(user)
 
 
 def has_customer_profile(user):
-    return repositories.has_customer_profile(user)
+    return account_repository.has_customer_profile(user)
 
 
 def has_contractor_profile(user):
-    return repositories.has_contractor_profile(user)
+    return account_repository.has_contractor_profile(user)
 
 
 def customer_profile(user):
-    return repositories.customer_profile(user)
+    return account_repository.customer_profile(user)
 
 
 def contractor_profile(user):
-    return repositories.contractor_profile(user)
+    return account_repository.contractor_profile(user)
