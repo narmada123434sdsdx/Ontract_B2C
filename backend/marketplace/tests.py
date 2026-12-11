@@ -88,6 +88,25 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.post(f"/api/admin/services/{service.json()['id']}/", {"active":False}).status_code,200)
         self.assertEqual(len(self.client.get("/api/services/").json()),1)
 
+    def test_admin_bootstrap_signup_is_available_only_once(self):
+        response = self.post("/api/admin/register/", {
+            "name": "First Admin",
+            "username": "first-admin",
+            "email": "admin@example.com",
+            "password": "Secure!Admin4589",
+        })
+        self.assertEqual(response.status_code, 201, response.content)
+        admin = get_user_model().objects.get(username="first-admin")
+        self.assertTrue(admin.is_staff)
+        self.assertTrue(AdminProfile.objects.filter(user=admin).exists())
+        self.assertEqual(self.client.get("/api/admin/session/").json()["user"]["username"], "first-admin")
+        self.assertEqual(self.post("/api/admin/register/", {
+            "name": "Second Admin",
+            "username": "second-admin",
+            "email": "second@example.com",
+            "password": "Secure!Admin4589",
+        }).status_code, 403)
+
     def test_contractor_assignment_and_access(self):
         from datetime import time
         from .models import Contractor

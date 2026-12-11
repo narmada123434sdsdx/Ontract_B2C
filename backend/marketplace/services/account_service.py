@@ -1,0 +1,85 @@
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+
+from .. import repositories
+from .service_errors import WorkflowError
+
+
+def register_customer(email, name, password):
+    username = str(email or "").strip().lower()
+    full_name = str(name or "").strip()
+    try:
+        validate_email(username)
+        if not full_name or len(full_name) > 150 or len(username) > 150 or not isinstance(password, str):
+            raise ValidationError("Provide a valid name, email and password.")
+        user = get_user_model()(username=username, email=username, first_name=full_name)
+        validate_password(password, user)
+    except ValidationError:
+        raise
+    return repositories.create_customer(username, full_name, password)
+
+
+def register_first_admin(username, name, email, password):
+    try:
+        if not all(isinstance(value, str) for value in (username, name, email, password)):
+            raise ValidationError("Provide a username, name, email and password.")
+        username, full_name, normalized_email = username.strip(), name.strip(), email.strip().lower()
+        if not username or len(username) > 150 or not full_name or len(full_name) > 150 or len(normalized_email) > 254:
+            raise ValidationError("Provide a valid username, name and email.")
+        validate_email(normalized_email)
+        user = get_user_model()(
+            username=username, email=normalized_email, first_name=full_name, is_staff=True
+        )
+        validate_password(password, user)
+    except ValidationError:
+        raise
+    user = repositories.create_first_admin(username, full_name, normalized_email, password)
+    if user is None:
+        raise WorkflowError(
+            "Administrator signup is closed because an admin account already exists.",
+            status_code=403,
+        )
+    return user
+
+
+def authenticate_customer(request, email, password):
+    user = authenticate(request, username=str(email or "").strip().lower(), password=password)
+    if user is None or user.is_staff or repositories.has_contractor_profile(user) or not repositories.has_customer_profile(user):
+        return None
+    return user
+
+
+def authenticate_admin(request, username, password):
+    user = authenticate(request, username=str(username or "").strip(), password=password)
+    if not user or not user.is_active or not user.is_staff or not repositories.has_admin_profile(user):
+        return None
+    return user
+
+
+def authenticate_contractor(request, email, password):
+    user = authenticate(request, username=str(email or "").strip().lower(), password=password)
+    if user is None or user.is_staff or not repositories.has_contractor_profile(user):
+        return None
+    return user
+
+
+def has_admin_profile(user):
+    return repositories.has_admin_profile(user)
+
+
+def has_customer_profile(user):
+    return repositories.has_customer_profile(user)
+
+
+def has_contractor_profile(user):
+    return repositories.has_contractor_profile(user)
+
+
+def customer_profile(user):
+    return repositories.customer_profile(user)
+
+
+def contractor_profile(user):
+    return repositories.contractor_profile(user)

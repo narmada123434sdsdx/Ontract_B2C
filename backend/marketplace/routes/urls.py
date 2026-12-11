@@ -1,0 +1,40 @@
+from django.urls import path
+from . import admin_routes, contractor_routes, customer_routes, payment_routes
+
+urlpatterns = [
+    path("session/", customer_routes.session_info),
+    path("register/", customer_routes.register),
+    path("login/", customer_routes.sign_in),
+    path("logout/", customer_routes.sign_out),
+    path("categories/", customer_routes.categories),
+    path("services/", customer_routes.services),
+    path("bookings/", customer_routes.bookings),
+    path("bookings/<int:pk>/cancel/", customer_routes.cancel),
+]
+
+urlpatterns += [
+    path("admin/session/", admin_routes.admin_session),
+    path("admin/register/", admin_routes.admin_register),
+    path("admin/login/", admin_routes.admin_sign_in),
+    path("admin/overview/", admin_routes.admin_overview),
+    path("admin/bookings/", admin_routes.admin_bookings),
+    path("admin/bookings/<int:pk>/status/", admin_routes.admin_booking_status),
+    path("admin/customers/", admin_routes.admin_customers),
+    path("admin/services/", admin_routes.admin_services),
+    path("admin/services/<int:pk>/", admin_routes.admin_service_update),
+    path("admin/categories/", admin_routes.admin_categories),
+    path("admin/categories/<int:pk>/", admin_routes.admin_category_update),
+    path("admin/contractors/", admin_routes.admin_contractors),
+    path("admin/bookings/<int:pk>/assign/", admin_routes.admin_assign),
+    path("admin/bookings/<int:pk>/settle-demo/", payment_routes.demo_settlement),
+    path("admin/finance/", admin_routes.admin_finance),
+]
+
+urlpatterns += [
+    path("contractor/session/", contractor_routes.contractor_session),
+    path("contractor/login/", contractor_routes.contractor_login),
+    path("contractor/jobs/", contractor_routes.contractor_jobs),
+    path("contractor/jobs/<int:pk>/action/", contractor_routes.contractor_action),
+    path("bookings/<int:pk>/pay-demo/", payment_routes.demo_payment),
+    path("bookings/<int:pk>/review/", payment_routes.review_booking),
+]

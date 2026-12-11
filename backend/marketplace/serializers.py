@@ -1,11 +1,15 @@
 from rest_framework import serializers
-from .models import Category, Service, Booking, calculate_commission
-from django.utils import timezone
-from datetime import datetime, time
+from .models import Category, Service, Booking
+from .services import booking_service, catalog_service
+from .services.service_errors import WorkflowError
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
         fields = ["id", "name", "icon"]
+    def create(self, validated_data):
+        return catalog_service.create_category(validated_data)
+    def update(self, instance, validated_data):
+        return catalog_service.update_category(instance, validated_data)
 class ServiceSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
     class Meta:
@@ -13,7 +17,7 @@ class ServiceSerializer(serializers.ModelSerializer):
         fields = ["id", "category", "name", "description", "specifications", "price", "duration_minutes"]
 class BookingSerializer(serializers.ModelSerializer):
     service_name = serializers.CharField(source="service.name", read_only=True)
-    service = serializers.PrimaryKeyRelatedField(queryset=Service.objects.filter(active=True))
+    service = serializers.PrimaryKeyRelatedField(queryset=catalog_service.active_services_queryset())
     payment_status = serializers.SerializerMethodField()
     settlement_status = serializers.SerializerMethodField()
     rating = serializers.SerializerMethodField()
@@ -26,17 +30,10 @@ class BookingSerializer(serializers.ModelSerializer):
         fields = ["id", "service", "service_name", "price", "scheduled_date", "scheduled_time", "address", "phone", "status", "created_at", "specifications", "commission_percent", "commission_amount", "provider_amount", "payment_status", "settlement_status", "rating"]
         read_only_fields = ["id", "price", "status", "created_at", "specifications", "commission_percent", "commission_amount", "provider_amount"]
     def validate(self, attrs):
-        moment = timezone.make_aware(datetime.combine(attrs["scheduled_date"], attrs["scheduled_time"]))
-        if moment <= timezone.now():
-            raise serializers.ValidationError("Choose a future date and time.")
-        if attrs["scheduled_time"] not in [time(h) for h in range(9, 19)]:
-            raise serializers.ValidationError("Choose an hourly slot from 9 AM to 6 PM.")
-        if len(attrs["address"].strip()) < 10:
-            raise serializers.ValidationError("Enter a complete service address.")
+        try:
+            booking_service.validate_booking(attrs)
+        except WorkflowError as error:
+            raise serializers.ValidationError(error.detail)
         return attrs
     def create(self, validated_data):
-        service = validated_data["service"]
-        commission = calculate_commission(service.price, service.commission_percent)
-        return Booking.objects.create(price=service.price, specifications=service.specifications or service.description,
-            commission_percent=service.commission_percent, commission_amount=commission,
-            provider_amount=service.price-commission, **validated_data)
+        return booking_service.create_booking(validated_data)
