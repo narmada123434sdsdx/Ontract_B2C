@@ -1,0 +1,147 @@
+import json
+from datetime import timedelta
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+from django.utils import timezone
+from .models import Category, Service, Booking, Customer, AdminProfile
+
+class MarketplaceTests(TestCase):
+    def setUp(self):
+        cat = Category.objects.create(name="Cleaning", icon="clean")
+        self.service = Service.objects.create(category=cat, name="Home clean", price=500, description="Home service")
+        self.client = Client(enforce_csrf_checks=True)
+        self.client.get("/api/session/")
+    def post(self, path, data, client=None):
+        c = client or self.client
+        return c.post(path, json.dumps(data), content_type="application/json", HTTP_X_CSRFTOKEN=c.cookies["csrftoken"].value)
+    def test_customer_flow_and_ownership(self):
+        self.assertEqual(self.client.get("/api/services/").status_code, 200)
+        self.assertEqual(self.client.get("/api/bookings/").status_code, 403)
+        self.assertEqual(self.post("/api/register/", {"name":"Demo","email":"demo@example.com","password":"Useful!Pass4589"}).status_code, 201)
+        date = (timezone.localdate()+timedelta(days=1)).isoformat()
+        data = {"service":self.service.pk,"scheduled_date":date,"scheduled_time":"10:00","address":"House 12, Hyderabad","phone":"9876543210","price":1,"status":"COMPLETED"}
+        r = self.post("/api/bookings/", data)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["price"], "500.00")
+        self.assertEqual(r.json()["status"], "PENDING")
+        self.assertEqual(r.json()["provider_amount"], "500.00")
+        pk = r.json()["id"]
+        self.assertEqual(len(self.client.get("/api/bookings/").json()), 1)
+        other = Client(enforce_csrf_checks=True)
+        other.get("/api/session/")
+        self.assertEqual(self.post("/api/register/", {"name":"Other","email":"other@example.com","password":"Useful!Pass4589"},other).status_code,201)
+        self.assertEqual(other.get("/api/bookings/").json(), [])
+        self.assertEqual(self.post(f"/api/bookings/{pk}/cancel/",{},other).status_code,404)
+        self.assertEqual(self.post(f"/api/bookings/{pk}/cancel/",{}).status_code,200)
+        self.assertEqual(Booking.objects.get(pk=pk).status,"CANCELLED")
+    def test_booking_price_commission_snapshot(self):
+        self.service.commission_percent=20
+        self.service.specifications="Clean filter"
+        self.service.save()
+        self.assertEqual(self.post("/api/register/", {"name":"Demo","email":"demo@example.com","password":"Useful!Pass4589"}).status_code,201)
+        data={"service":self.service.pk,"scheduled_date":(timezone.localdate()+timedelta(days=1)).isoformat(),"scheduled_time":"10:00","address":"House 12, Hyderabad","phone":"9876543210","commission_amount":1}
+        r=self.post("/api/bookings/", data)
+        self.assertEqual(r.status_code,201,r.content)
+        self.assertEqual(r.json()["commission_amount"],"100.00")
+        self.assertEqual(r.json()["provider_amount"],"400.00")
+        self.service.price=1000
+        self.service.commission_percent=30
+        self.service.save()
+        booking=Booking.objects.get(pk=r.json()["id"])
+        self.assertEqual(booking.price,500)
+        self.assertEqual(booking.commission_amount,100)
+        self.assertEqual(booking.specifications,"Clean filter")
+    def test_csrf_and_invalid_data(self):
+        self.assertEqual(self.client.post("/api/register/",{},content_type="application/json").status_code,403)
+        self.assertEqual(self.post("/api/register/", {"name":"Demo","email":"demo@example.com","password":"Useful!Pass4589"}).status_code,201)
+        r=self.post("/api/bookings/", {"service":self.service.pk,"scheduled_date":"2000-01-01","scheduled_time":"10:00","address":"House 12, Hyderabad","phone":"9876543210"})
+        self.assertEqual(r.status_code,400)
+
+    def test_custom_admin_access_and_status(self):
+        from datetime import time
+        User = get_user_model()
+        customer = User.objects.create_user(username="customer", password="Customer!4589")
+        User.objects.create_superuser(username="Narmada", password="Admin!Pass4589")
+        booking = Booking.objects.create(customer=Customer.objects.create(user=customer,full_name=customer.username,email=customer.email), service=self.service, price=500,
+            scheduled_date=timezone.localdate()+timedelta(days=1), scheduled_time=time(10),
+            address="House 12, Hyderabad", phone="9876543210")
+        self.assertEqual(self.client.get("/api/admin/overview/").status_code,403)
+        self.client.force_login(customer)
+        self.assertIsNone(self.client.get("/api/admin/session/").json()["user"])
+        for section in ("overview","bookings","customers","services","categories"):
+            self.assertEqual(self.client.get("/api/admin/"+section+"/").status_code,403)
+        self.assertEqual(self.post("/api/admin/login/", {"username":"customer","password":"Customer!4589"}).status_code,403)
+        self.assertEqual(self.post("/api/admin/login/", {"username":"Narmada","password":"Admin!Pass4589"}).status_code,200)
+        self.assertEqual(self.client.get("/api/admin/overview/").json()["pending"],1)
+        self.assertTrue(AdminProfile.objects.filter(user__username="Narmada").exists())
+        self.assertTrue(Customer.objects.filter(user=customer).exists())
+        self.assertEqual(self.client.get("/api/admin/bookings/").json()[0]["customer_name"],"customer")
+        path=f"/api/admin/bookings/{booking.pk}/status/"
+        self.assertEqual(self.post(path, {"status":"COMPLETED"}).status_code,400)
+        self.assertEqual(self.post(path, {"status":"CONFIRMED"}).status_code,200)
+        self.assertEqual(self.post(path, {"status":"COMPLETED"}).status_code,400)
+        self.assertEqual(self.client.get("/api/admin/overview/").json()["confirmed"],1)
+        cat=self.post("/api/admin/categories/", {"name":"Plumbing","icon":"P"})
+        self.assertEqual(cat.status_code,201)
+        service=self.post("/api/admin/services/", {"name":"Tap repair","category":cat.json()["id"],"price":"250.00","description":"Repair","duration_minutes":30,"active":True})
+        self.assertEqual(service.status_code,201,service.content)
+        self.assertEqual(self.post(f"/api/admin/services/{service.json()['id']}/", {"active":False}).status_code,200)
+        self.assertEqual(len(self.client.get("/api/services/").json()),1)
+
+    def test_contractor_assignment_and_access(self):
+        from datetime import time
+        from .models import Contractor
+        User = get_user_model()
+        customer = User.objects.create_user(username="buyer", password="Customer!4589")
+        admin = User.objects.create_superuser(username="operator", password="Admin!Pass4589")
+        self.client.force_login(admin)
+        cat = self.service.category
+        def create(email):
+            r=self.post("/api/admin/contractors/", {"name":"Partner","email":email,"password":"Cloud!River4589","phone":"9876543210","category":cat.id})
+            self.assertEqual(r.status_code,201,r.content)
+            return r.json()["id"]
+        c1=create("partner1@example.com")
+        c2=create("partner2@example.com")
+        b=Booking.objects.create(customer=Customer.objects.create(user=customer,full_name=customer.username,email=customer.email),service=self.service,price=500,provider_amount=400,commission_amount=100,commission_percent=20,scheduled_date=timezone.localdate()+timedelta(days=1),scheduled_time=time(10),address="House 12, Hyderabad",phone="9876543210")
+        assign=f"/api/admin/bookings/{b.pk}/assign/"
+        self.assertEqual(self.post(assign,{"contractor_id":c1}).status_code,400)
+        self.assertEqual(self.post(f"/api/admin/bookings/{b.pk}/status/",{"status":"CONFIRMED"}).status_code,200)
+        self.assertEqual(self.post(assign,{"contractor_id":c1}).status_code,200)
+        self.assertEqual(self.client.get("/api/admin/customers/").json()[0]["id"],customer.id)
+        self.assertEqual(len(self.client.get("/api/admin/customers/").json()),1)
+        worker=Client(enforce_csrf_checks=True)
+        worker.get("/api/contractor/session/")
+        self.assertEqual(self.post("/api/contractor/login/",{"email":"partner2@example.com","password":"Cloud!River4589"},worker).status_code,200)
+        action=f"/api/contractor/jobs/{b.pk}/action/"
+        self.assertEqual(worker.get("/api/contractor/jobs/").json(),[])
+        self.assertEqual(self.post(action,{"action":"accept"},worker).status_code,404)
+        self.assertEqual(worker.get("/api/bookings/").status_code,403)
+        self.assertEqual(worker.get("/api/admin/overview/").status_code,403)
+        self.assertEqual(self.post("/api/contractor/login/",{"email":"partner1@example.com","password":"Cloud!River4589"},worker).status_code,200)
+        self.assertEqual(len(worker.get("/api/contractor/jobs/").json()),1)
+        self.assertEqual(self.post(action,{"action":"reject"},worker).status_code,200)
+        self.assertEqual(worker.get("/api/contractor/jobs/").json(),[])
+        self.assertEqual(self.post(assign,{}).status_code,200)
+        self.assertEqual(self.post(action,{"action":"complete"},worker).status_code,400)
+        self.assertEqual(self.post(action,{"action":"accept"},worker).json()["status"],"IN_PROGRESS")
+        self.assertEqual(self.post(action,{"action":"complete"},worker).json()["status"],"SERVICE_COMPLETED")
+        buyer=Client(enforce_csrf_checks=True)
+        buyer.force_login(customer)
+        buyer.get("/api/session/")
+        self.assertEqual(buyer.get("/api/bookings/").json()[0]["status"],"SERVICE_COMPLETED")
+        settle=f"/api/admin/bookings/{b.pk}/settle-demo/"
+        pay=f"/api/bookings/{b.pk}/pay-demo/"
+        self.assertEqual(self.post(settle,{}).status_code,400)
+        self.assertEqual(self.post(pay,{"amount":1},buyer).json()["status"],"PAID")
+        self.assertEqual(self.post(pay,{},buyer).status_code,200)
+        self.assertEqual(self.post(settle,{}).json()["status"],"COMPLETED")
+        self.assertEqual(self.post(settle,{}).status_code,200)
+        from .models import Payment, ProviderSettlement, Review
+        self.assertEqual(Payment.objects.get(booking=b).amount,500)
+        self.assertEqual(Payment.objects.count(),1)
+        self.assertEqual(ProviderSettlement.objects.count(),1)
+        self.assertEqual(ProviderSettlement.objects.get(booking=b).amount,400)
+        self.assertEqual(ProviderSettlement.objects.get(booking=b).commission,100)
+        self.assertEqual(self.post(f"/api/bookings/{b.pk}/review/",{"rating":5},buyer).status_code,201)
+        self.assertEqual(Review.objects.get(booking=b).rating,5)
+        self.assertEqual(buyer.get("/api/contractor/jobs/").status_code,403)
