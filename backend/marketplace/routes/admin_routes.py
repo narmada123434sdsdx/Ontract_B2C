@@ -1,4 +1,4 @@
-from django.contrib.auth import login
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.http import Http404, JsonResponse
@@ -12,12 +12,15 @@ from ..models import Service
 from ..serializers import BookingSerializer, CategorySerializer
 from ..services import account_service, admin_service, booking_service, catalog_service, contractor_service
 from ..services.service_errors import RecordNotFound, WorkflowError
-from .request_helpers import IsMarketplaceAdmin, body, service_error_response, user_data
+from ..jwt_sessions import start_session
+from .request_helpers import portal_session, IsMarketplaceAdmin, body, service_error_response, user_data
 
 
 @require_POST
 @csrf_protect
 def admin_register(request):
+    if not settings.ALLOW_ADMIN_BOOTSTRAP:
+        return JsonResponse({"detail": "Administrator signup is disabled."}, status=403)
     data = body(request)
     try:
         user = account_service.register_first_admin(
@@ -29,8 +32,7 @@ def admin_register(request):
         return JsonResponse({"detail": error.detail}, status=error.status_code)
     except IntegrityError:
         return JsonResponse({"detail": "Username already registered."}, status=409)
-    login(request, user)
-    return JsonResponse({"user": user_data(user)}, status=201)
+    return start_session(request, user, {"user": user_data(user)}, status=201)
 
 
 @require_POST
@@ -42,16 +44,12 @@ def admin_sign_in(request):
     )
     if not user:
         return JsonResponse({"detail": "Invalid administrator credentials."}, status=403)
-    login(request, user)
-    return JsonResponse({"user": user_data(user)})
+    return start_session(request, user, {"user": user_data(user)})
 
 
 @ensure_csrf_cookie
 def admin_session(request):
-    user = request.user
-    return JsonResponse({
-        "user": user_data(user) if IsMarketplaceAdmin().has_permission(request, None) else None
-    })
+    return portal_session(request, IsMarketplaceAdmin())
 
 
 class AdminServiceSerializer(serializers.ModelSerializer):

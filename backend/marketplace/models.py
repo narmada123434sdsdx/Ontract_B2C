@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
@@ -102,3 +103,11 @@ class ProviderSettlement(models.Model):
     commission = models.DecimalField(max_digits=10, decimal_places=2)
     mode = models.CharField(max_length=20, default="DEMO")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class JWTSession(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    refresh_id = models.UUIDField(default=uuid.uuid4, editable=False)
+    password_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField(db_index=True)

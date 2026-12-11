@@ -45,21 +45,27 @@ def register_first_admin(username, name, email, password):
 
 
 def authenticate_customer(request, email, password):
-    user = authenticate(request, username=str(email or "").strip().lower(), password=password)
+    if not isinstance(email, str) or not isinstance(password, str):
+        return None
+    user = authenticate(request, username=email.strip().lower(), password=password)
     if user is None or user.is_staff or account_repository.has_contractor_profile(user) or not account_repository.has_customer_profile(user):
         return None
     return user
 
 
 def authenticate_admin(request, username, password):
-    user = authenticate(request, username=str(username or "").strip(), password=password)
+    if not isinstance(username, str) or not isinstance(password, str):
+        return None
+    user = authenticate(request, username=username.strip(), password=password)
     if not user or not user.is_active or not user.is_staff or not account_repository.has_admin_profile(user):
         return None
     return user
 
 
 def authenticate_contractor(request, email, password):
-    user = authenticate(request, username=str(email or "").strip().lower(), password=password)
+    if not isinstance(email, str) or not isinstance(password, str):
+        return None
+    user = authenticate(request, username=email.strip().lower(), password=password)
     if user is None or user.is_staff or not account_repository.has_contractor_profile(user):
         return None
     return user

@@ -1,8 +1,9 @@
 import json
 from datetime import timedelta
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
+from .jwt_sessions import ACCESS_COOKIE, REFRESH_COOKIE
 from .models import Category, Service, Booking, Customer, AdminProfile
 
 class MarketplaceTests(TestCase):
@@ -16,7 +17,7 @@ class MarketplaceTests(TestCase):
         return c.post(path, json.dumps(data), content_type="application/json", HTTP_X_CSRFTOKEN=c.cookies["csrftoken"].value)
     def test_customer_flow_and_ownership(self):
         self.assertEqual(self.client.get("/api/services/").status_code, 200)
-        self.assertEqual(self.client.get("/api/bookings/").status_code, 403)
+        self.assertEqual(self.client.get("/api/bookings/").status_code, 401)
         self.assertEqual(self.post("/api/register/", {"name":"Demo","email":"demo@example.com","password":"Useful!Pass4589"}).status_code, 201)
         date = (timezone.localdate()+timedelta(days=1)).isoformat()
         data = {"service":self.service.pk,"scheduled_date":date,"scheduled_time":"10:00","address":"House 12, Hyderabad","phone":"9876543210","price":1,"status":"COMPLETED"}
@@ -60,13 +61,13 @@ class MarketplaceTests(TestCase):
     def test_custom_admin_access_and_status(self):
         from datetime import time
         User = get_user_model()
-        customer = User.objects.create_user(username="customer", password="Customer!4589")
+        customer = User.objects.create_user(username="customer@example.com", email="customer@example.com", password="Customer!4589")
         User.objects.create_superuser(username="Narmada", password="Admin!Pass4589")
         booking = Booking.objects.create(customer=Customer.objects.create(user=customer,full_name=customer.username,email=customer.email), service=self.service, price=500,
             scheduled_date=timezone.localdate()+timedelta(days=1), scheduled_time=time(10),
             address="House 12, Hyderabad", phone="9876543210")
-        self.assertEqual(self.client.get("/api/admin/overview/").status_code,403)
-        self.client.force_login(customer)
+        self.assertEqual(self.client.get("/api/admin/overview/").status_code,401)
+        self.assertEqual(self.post("/api/login/", {"email": customer.email, "password": "Customer!4589"}).status_code, 200)
         self.assertIsNone(self.client.get("/api/admin/session/").json()["user"])
         for section in ("overview","bookings","customers","services","categories"):
             self.assertEqual(self.client.get("/api/admin/"+section+"/").status_code,403)
@@ -75,7 +76,7 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.client.get("/api/admin/overview/").json()["pending"],1)
         self.assertTrue(AdminProfile.objects.filter(user__username="Narmada").exists())
         self.assertTrue(Customer.objects.filter(user=customer).exists())
-        self.assertEqual(self.client.get("/api/admin/bookings/").json()[0]["customer_name"],"customer")
+        self.assertEqual(self.client.get("/api/admin/bookings/").json()[0]["customer_name"], customer.username)
         path=f"/api/admin/bookings/{booking.pk}/status/"
         self.assertEqual(self.post(path, {"status":"COMPLETED"}).status_code,400)
         self.assertEqual(self.post(path, {"status":"CONFIRMED"}).status_code,200)
@@ -111,9 +112,9 @@ class MarketplaceTests(TestCase):
         from datetime import time
         from .models import Contractor
         User = get_user_model()
-        customer = User.objects.create_user(username="buyer", password="Customer!4589")
+        customer = User.objects.create_user(username="buyer@example.com", email="buyer@example.com", password="Customer!4589")
         admin = User.objects.create_superuser(username="operator", password="Admin!Pass4589")
-        self.client.force_login(admin)
+        self.assertEqual(self.post("/api/admin/login/", {"username": admin.username, "password": "Admin!Pass4589"}).status_code, 200)
         cat = self.service.category
         def create(email):
             r=self.post("/api/admin/contractors/", {"name":"Partner","email":email,"password":"Cloud!River4589","phone":"9876543210","category":cat.id})
@@ -145,8 +146,8 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.post(action,{"action":"accept"},worker).json()["status"],"IN_PROGRESS")
         self.assertEqual(self.post(action,{"action":"complete"},worker).json()["status"],"SERVICE_COMPLETED")
         buyer=Client(enforce_csrf_checks=True)
-        buyer.force_login(customer)
         buyer.get("/api/session/")
+        self.assertEqual(self.post("/api/login/", {"email": customer.email, "password": "Customer!4589"}, buyer).status_code, 200)
         self.assertEqual(buyer.get("/api/bookings/").json()[0]["status"],"SERVICE_COMPLETED")
         settle=f"/api/admin/bookings/{b.pk}/settle-demo/"
         pay=f"/api/bookings/{b.pk}/pay-demo/"
@@ -164,3 +165,38 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.post(f"/api/bookings/{b.pk}/review/",{"rating":5},buyer).status_code,201)
         self.assertEqual(Review.objects.get(booking=b).rating,5)
         self.assertEqual(buyer.get("/api/contractor/jobs/").status_code,403)
+
+
+    @override_settings(JWT_ACCESS_SECONDS=0)
+    def test_cookie_jwt_rotation_and_revocation(self):
+        registration = self.post("/api/register/", {
+            "name": "Demo", "email": "demo@example.com", "password": "Useful!Pass4589",
+        })
+        self.assertEqual(registration.status_code, 201)
+        for name in (ACCESS_COOKIE, REFRESH_COOKIE):
+            self.assertTrue(registration.cookies[name]["httponly"])
+            self.assertEqual(registration.cookies[name]["samesite"], "Lax")
+            self.assertNotIn(registration.cookies[name].value, registration.content.decode())
+        self.assertEqual(self.client.get("/api/bookings/").status_code, 401)
+        self.assertTrue(self.client.get("/api/session/").json()["canRefresh"])
+        self.assertEqual(self.client.post("/api/refresh/").status_code, 403)
+        self.assertEqual(self.client.post("/api/logout/").status_code, 403)
+
+        previous_refresh = self.client.cookies[REFRESH_COOKIE].value
+        with self.settings(JWT_ACCESS_SECONDS=300):
+            refreshed = self.post("/api/refresh/", {})
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertNotEqual(self.client.cookies[REFRESH_COOKIE].value, previous_refresh)
+        self.assertEqual(self.client.get("/api/bookings/").status_code, 200)
+        self.assertEqual(self.client.post("/api/bookings/", {}).status_code, 403)
+        self.assertEqual(self.client.get("/api/bookings/", HTTP_X_ONTRACT_SESSION="old-session").status_code, 409)
+
+        replay = Client(enforce_csrf_checks=True)
+        replay.get("/api/session/")
+        replay.cookies[REFRESH_COOKIE] = previous_refresh
+        self.assertEqual(self.post("/api/refresh/", {}, replay).status_code, 409)
+        replay.cookies[ACCESS_COOKIE] = self.client.cookies[ACCESS_COOKIE].value
+        self.assertEqual(self.post("/api/logout/", {}).status_code, 200)
+        self.assertEqual(self.client.cookies[REFRESH_COOKIE]["max-age"], 0)
+        self.assertEqual(replay.get("/api/bookings/").status_code, 401)
+        self.assertEqual(self.post("/api/refresh/", {}, replay).status_code, 401)

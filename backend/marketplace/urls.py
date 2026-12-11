@@ -5,6 +5,7 @@ urlpatterns = [
     path("session/", customer_routes.session_info),
     path("register/", customer_routes.register),
     path("login/", customer_routes.sign_in),
+    path("refresh/", customer_routes.refresh),
     path("logout/", customer_routes.sign_out),
     path("categories/", customer_routes.categories),
     path("services/", customer_routes.services),
