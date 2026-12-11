@@ -3,17 +3,17 @@ from datetime import datetime, time
 from django.db import transaction
 from django.utils import timezone
 
-from .. import repositories
+from ..repositories import booking_repository
 from ..models import Booking
 from .service_errors import RecordNotFound, WorkflowError
 
 
 def customer_bookings(customer):
-    return repositories.customer_bookings(customer)
+    return booking_repository.customer_bookings(customer)
 
 
 def create_booking(validated_data):
-    return repositories.create_booking(validated_data)
+    return booking_repository.create_booking(validated_data)
 
 
 def validate_booking(attrs):
@@ -30,13 +30,13 @@ def validate_booking(attrs):
 
 def cancel_booking(pk, customer):
     with transaction.atomic():
-        booking = repositories.lock_customer_booking(pk, customer)
+        booking = booking_repository.lock_customer_booking(pk, customer)
         if booking is None:
             raise RecordNotFound
         if booking.status != Booking.Status.PENDING:
             raise WorkflowError("Only pending bookings can be cancelled.")
         booking.status = Booking.Status.CANCELLED
-        repositories.save_booking(booking, ["status"])
+        booking_repository.save_booking(booking, ["status"])
     return booking
 
 
@@ -48,15 +48,15 @@ def set_admin_booking_status(pk, status):
         "IN_PROGRESS": {"CANCELLED"},
     }
     with transaction.atomic():
-        booking = repositories.lock_booking(pk)
+        booking = booking_repository.lock_booking(pk)
         if booking is None:
             raise RecordNotFound
         if not isinstance(status, str) or status not in allowed.get(booking.status, set()):
             raise WorkflowError("Invalid booking status transition.")
         booking.status = status
-        repositories.save_booking(booking, ["status"])
+        booking_repository.save_booking(booking, ["status"])
         if status == "CANCELLED":
-            repositories.change_assignment_statuses(
+            booking_repository.change_assignment_statuses(
                 booking, ["ASSIGNED", "IN_PROGRESS"], "CANCELLED"
             )
     return booking

@@ -1,4 +1,4 @@
-from ..models import Booking, BookingAssignment, calculate_commission
+from ..models import Booking, calculate_commission
 
 
 def customer_bookings(customer):

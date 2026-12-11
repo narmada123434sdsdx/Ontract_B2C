@@ -1,25 +1,25 @@
-from .. import repositories
+from ..repositories import admin_repository
 
 
 def overview():
-    return repositories.overview()
+    return admin_repository.overview()
 
 
 def bookings():
-    return repositories.list_bookings()
+    return admin_repository.list_bookings()
 
 
 def customers():
-    return repositories.list_customers()
+    return admin_repository.list_customers()
 
 
 def contractors():
-    return repositories.list_contractors()
+    return admin_repository.list_contractors()
 
 
 def finance():
-    return repositories.finance_bookings()
+    return admin_repository.finance_bookings()
 
 
 def booking_has_settlement(booking):
-    return repositories.booking_has_settlement(booking)
+    return admin_repository.booking_has_settlement(booking)

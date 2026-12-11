@@ -71,6 +71,30 @@ Category -> Service -> Booking (linked to Django user). The booking API sets the
 | /api/bookings/ | GET, POST | Own bookings / create booking |
 | /api/bookings/<id>/cancel/ | POST | Cancel own pending booking |
 
+## Backend layout
+
+```text
+backend/
+├── manage.py                     Django command entry point
+├── config/                       Project settings, root URLs, and WSGI
+└── marketplace/                  Home-service booking app
+    ├── apps.py                   App startup configuration
+    ├── admin.py                  Built-in Django admin registrations
+    ├── signals.py                Syncs profiles when a Django user is saved
+    ├── models/                   Database models for accounts, catalog, bookings, and payments
+    ├── serializers/              API input validation and response formatting
+    ├── routes/                   HTTP endpoints for customers, admins, contractors, and payments
+    ├── services/                 Business rules and workflows
+    ├── repositories/             Database queries and writes
+    ├── tests/                    API workflow tests
+    ├── management/commands/      Custom commands such as seed_demo
+    └── migrations/               Versioned database schema and data changes
+```
+
+`manage.py` sits beside `config/` and `marketplace/` because it runs commands for the whole project. From `backend/`, use it to run `runserver`, `test`, `migrate`, and `seed_demo`. Django finds `seed_demo` under `marketplace/management/commands/`. Keep existing migration files in version control so both new and existing databases can follow the same history.
+
+An API change usually starts in `routes/`. Use `serializers/` for request and response fields, `services/` for business rules, and `repositories/` for database access. `admin.py` configures the built-in Django admin at `/admin/`. The custom React admin portal uses the API endpoints in `routes/admin_routes.py`.
+
 ## Checks
 Backend: `python manage.py check`, `python manage.py test`. Django tests create a separate test database; use a dedicated local testing role with CREATEDB permission (do not grant this to a production app role).
 Frontend: `npm run build`.

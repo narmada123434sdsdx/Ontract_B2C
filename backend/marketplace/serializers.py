@@ -1,7 +1,9 @@
 from rest_framework import serializers
-from .models import Category, Service, Booking
+
+from .models import Booking, Category, Service
 from .services import booking_service, catalog_service
 from .services.service_errors import WorkflowError
+
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
@@ -15,6 +17,8 @@ class ServiceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Service
         fields = ["id", "category", "name", "description", "specifications", "price", "duration_minutes"]
+
+
 class BookingSerializer(serializers.ModelSerializer):
     service_name = serializers.CharField(source="service.name", read_only=True)
     service = serializers.PrimaryKeyRelatedField(queryset=catalog_service.active_services_queryset())

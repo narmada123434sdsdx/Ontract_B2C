@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from ..serializers import BookingSerializer, CategorySerializer, ServiceSerializer
 from ..services import account_service, booking_service, catalog_service
 from ..services.service_errors import RecordNotFound, WorkflowError
-from .common import IsCustomer, body, service_error_response, user_data
+from .request_helpers import IsCustomer, body, service_error_response, user_data
 
 
 @ensure_csrf_cookie

@@ -3,14 +3,14 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from .. import repositories
+from ..repositories import account_repository, booking_repository, contractor_repository
 from ..models import Booking
 from .service_errors import RecordNotFound, WorkflowError
 
 
 def validate_contractor(attrs):
     email = attrs["email"].lower()
-    if repositories.username_exists(email, case_insensitive=True):
+    if account_repository.username_exists(email, case_insensitive=True):
         raise ValidationError("Email already registered.")
     user = get_user_model()(username=email, email=email, first_name=attrs["name"])
     try:
@@ -20,7 +20,7 @@ def validate_contractor(attrs):
 
 
 def create_contractor(attrs):
-    return repositories.create_contractor(
+    return contractor_repository.create_contractor(
         attrs["name"],
         attrs["email"].lower(),
         attrs["password"],
@@ -30,33 +30,33 @@ def create_contractor(attrs):
 
 
 def booking_jobs(contractor):
-    return repositories.contractor_bookings(contractor)
+    return contractor_repository.contractor_bookings(contractor)
 
 
 def assign_booking(pk, contractor_id=None):
     with transaction.atomic():
-        booking = repositories.lock_booking(pk)
+        booking = booking_repository.lock_booking(pk)
         if booking is None:
             raise RecordNotFound
         if booking.status != Booking.Status.CONFIRMED:
             raise WorkflowError("Confirm the booking before assigning a contractor.")
-        contractor = repositories.lock_eligible_contractor(booking, contractor_id)
+        contractor = contractor_repository.lock_eligible_contractor(booking, contractor_id)
         if contractor is None:
             if contractor_id is not None:
                 raise RecordNotFound
             raise WorkflowError("No matching active contractor found.")
-        if repositories.contractor_has_booking_at_time(contractor, booking):
+        if contractor_repository.contractor_has_booking_at_time(contractor, booking):
             raise WorkflowError(
                 "Contractor already has a booking at this start time. Select another contractor.",
                 status_code=409,
             )
-        repositories.create_booking_assignment(booking, contractor)
+        contractor_repository.create_booking_assignment(booking, contractor)
     return booking
 
 
 def perform_job_action(pk, contractor, action):
     with transaction.atomic():
-        booking = repositories.lock_contractor_booking(pk, contractor)
+        booking = contractor_repository.lock_contractor_booking(pk, contractor)
         if booking is None:
             raise RecordNotFound
         if booking.status == Booking.Status.ASSIGNED and action == "accept":
@@ -68,8 +68,8 @@ def perform_job_action(pk, contractor, action):
             booking.status = Booking.Status.SERVICE_COMPLETED
         else:
             raise WorkflowError("Invalid job action.")
-        repositories.save_booking(booking, ["status", "contractor"])
-        repositories.change_assignment_statuses(
+        booking_repository.save_booking(booking, ["status", "contractor"])
+        booking_repository.change_assignment_statuses(
             booking,
             ["ASSIGNED", "IN_PROGRESS"],
             {"accept": "IN_PROGRESS", "reject": "REJECTED", "complete": "SERVICE_COMPLETED"}[action],
