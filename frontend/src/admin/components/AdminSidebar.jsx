@@ -1,0 +1,2 @@
+import React from "react";
+export default function AdminSidebar({sections, section, busy, route}) { return (<aside className="ad-sidebar"><div className="ad-logo">ontract<span>.</span><small>ADMINISTRATION</small></div><div className="ad-nav-label">WORKSPACE</div>{sections.map((s,i)=><button key={s} className={s===section?"active":""} disabled={busy} onClick={()=>route(s)}><span>{["▦","▤","♙","✦","▧","⚒","✓","₹","♙"][i]}</span>{s}</button>)}<a className="ad-site" href="/">↗ Customer website</a></aside>); }

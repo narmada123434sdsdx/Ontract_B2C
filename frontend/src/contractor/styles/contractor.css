@@ -1,1 +1,67 @@
-@import "../../admin/styles/admin.css";
+.contractor-portal .ad-shell,.contractor-portal .ad-login{font-family:Inter,system-ui,sans-serif;color:#173c34;background:#f4f7f5;min-height:100vh}
+.contractor-portal .ad-shell{display:flex}
+.contractor-portal .ad-sidebar{width:230px;flex-shrink:0;background:#103e35;color:#d5e8df;padding:30px 18px;min-height:100vh}
+.contractor-portal .ad-logo{font-size:30px;letter-spacing:-1.5px;font-weight:900;line-height:1.1}
+.contractor-portal .ad-logo span{color:#9bd486}
+.contractor-portal .ad-logo small{display:block;font-size:10px;letter-spacing:2px;font-weight:700;margin-top:8px}
+.contractor-portal .ad-sidebar .ad-logo{padding:0 12px 48px;color:white}
+.contractor-portal .ad-nav-label{font-size:10px;font-weight:800;letter-spacing:1.7px;color:#719083}
+.contractor-portal .ad-sidebar .ad-nav-label{padding:0 12px 12px;color:#9dbeb0}
+.contractor-portal .ad-sidebar button{display:flex;gap:13px;align-items:center;background:transparent;color:inherit;border:0;border-radius:8px;width:100%;padding:14px;text-align:left;font-weight:600;margin:3px 0;cursor:pointer}
+.contractor-portal .ad-sidebar button.active,.contractor-portal .ad-sidebar button:hover{background:#286454;color:white}
+.contractor-portal .ad-sidebar button span{font-size:19px}
+.contractor-portal .ad-site{display:block;color:#c3e6d3;padding:20px 12px;font-size:13px;text-decoration:none}
+.contractor-portal .ad-work{flex:1;min-width:0}
+.contractor-portal .ad-top{display:flex;justify-content:space-between;gap:15px;align-items:center;background:white;padding:17px 30px;border-bottom:1px solid #e3ebe6}
+.contractor-portal .ad-top small,.contractor-portal .ad-table small{display:block;color:#6e827c;font-size:12px;margin-top:4px}
+.contractor-portal .ad-account{display:flex;align-items:center;gap:14px;font-size:14px}
+.contractor-portal .ad-shell button:not(.ad-sidebar button),.contractor-portal .ad-login button{border:1px solid #ccdcd3;border-radius:8px;padding:9px 13px;background:white;color:#164d3e;cursor:pointer;font-weight:650}
+.contractor-portal .ad-shell .ad-primary,.contractor-portal .ad-login .ad-primary{background:#075a49!important;color:white!important;border-color:#075a49!important;padding:12px 18px!important}
+.contractor-portal .ad-content{padding:30px;max-width:1500px;margin:auto}
+.contractor-portal .ad-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:24px}
+.contractor-portal .ad-heading h1,.contractor-portal .ad-login h1{font-size:30px;letter-spacing:-1px;margin:6px 0;color:#173c34}
+.contractor-portal .ad-heading p,.contractor-portal .ad-login p{color:#71847d;margin:0}
+.contractor-portal .ad-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px;margin-bottom:28px}
+.contractor-portal .ad-shell .ad-metric{text-align:left;padding:18px!important;display:flex;flex-direction:column;gap:8px;min-height:135px;box-shadow:0 4px 16px #153d3510}
+.contractor-portal .ad-metric strong{font-size:28px}
+.contractor-portal .ad-metric small{color:#70877d;font-size:12px}
+.contractor-portal .ad-metric-icon{background:#e4f2e7;color:#24654c;border-radius:10px;padding:7px 10px;font-size:20px;width:fit-content}
+.contractor-portal .mi1{background:#fff0d2;color:#96631c}
+.contractor-portal .mi4{background:#fce9e7;color:#a34e49}
+.contractor-portal .ad-panel{background:white;border:1px solid #e0e9e3;border-radius:13px;overflow:hidden}
+.contractor-portal .ad-panel-title,.contractor-portal .ad-toolbar{display:flex;justify-content:space-between;align-items:center;padding:19px;gap:12px}
+.contractor-portal .ad-panel-title h2{font-size:18px;margin:0}
+.contractor-portal .ad-toolbar{justify-content:flex-start;flex-wrap:wrap}
+.contractor-portal .ad-table-wrap{overflow-x:auto}
+.contractor-portal .ad-table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
+.contractor-portal .ad-table th{background:#eff5f1;color:#587267;font-size:11px;letter-spacing:.5px;text-transform:uppercase}
+.contractor-portal .ad-table td,.contractor-portal .ad-table th{padding:14px 16px;border-bottom:1px solid #edf1ee;vertical-align:middle}
+.contractor-portal .ad-status{display:inline-block;font-size:10px;font-weight:800;padding:6px 9px;border-radius:20px;background:#e4f2e7;color:#256747}
+.contractor-portal .ad-status.pending{background:#fff0d2;color:#986415}
+.contractor-portal .ad-status.cancelled{background:#fce9e7;color:#a34e49}
+.contractor-portal .ad-empty{text-align:center;padding:28px;color:#71847d}
+.contractor-portal .ad-shell input:not([type=checkbox]),.contractor-portal .ad-shell select,.contractor-portal .ad-shell textarea,.contractor-portal .ad-login input,.contractor-portal .ad-login select{border:1px solid #ccdcd3;border-radius:7px;padding:10px;color:#173c34;background:white;font:inherit;max-width:100%}
+.contractor-portal .ad-error{padding:12px;background:#fce7e3;color:#9f332d;border-radius:8px;margin-bottom:15px}
+.contractor-portal .ad-login{display:grid;place-items:center;padding:22px;background:radial-gradient(circle at 20% 10%,#dcebdc,#f4f7f5 65%)}
+.contractor-portal .ad-login-card{width:min(440px,100%);padding:32px;background:white;border-radius:18px;box-shadow:0 18px 65px #143f3520}
+.contractor-portal .ad-login-card .ad-logo{color:#075a49;margin-bottom:28px}
+.contractor-portal .ad-login form,.contractor-portal .ad-edit form{display:grid;gap:15px;margin:22px 0}
+.contractor-portal .ad-login label,.contractor-portal .ad-edit label{display:grid;gap:6px;font-size:13px;font-weight:700}
+.contractor-portal .ad-login a{color:#24654c;font-size:13px}
+.contractor-portal .ad-overlay{position:fixed;inset:0;background:#102d27a0;display:grid;place-items:center;padding:15px;z-index:99}
+.contractor-portal .ad-edit{background:white;padding:24px;border-radius:14px;width:min(520px,100%);max-height:90vh;overflow:auto}
+.contractor-portal .ad-edit-actions{display:flex;justify-content:flex-end;gap:10px}
+.contractor-portal .ad-edit textarea{min-height:70px}
+.contractor-portal .ad-edit input[type=checkbox]{width:18px;height:18px}
+.contractor-portal .ad-shell button:disabled,.contractor-portal .ad-login button:disabled{opacity:.6;cursor:wait}
+@media(max-width:760px){.contractor-portal .ad-shell{display:block}
+.contractor-portal .ad-sidebar{width:auto;min-height:0;padding:15px;display:flex;flex-wrap:wrap;gap:6px}
+.contractor-portal .ad-sidebar .ad-logo{width:100%;padding:0 0 10px}
+.contractor-portal .ad-sidebar .ad-nav-label{display:none}
+.contractor-portal .ad-sidebar button{width:auto;padding:8px}
+.contractor-portal .ad-site{padding:8px}
+.contractor-portal .ad-content{padding:16px}
+.contractor-portal .ad-top{padding:15px}
+.contractor-portal .ad-heading h1{font-size:24px}
+.contractor-portal .ad-account span{display:none}
+}

@@ -1,4 +1,3 @@
-from django.contrib.auth import login
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.http import Http404, JsonResponse
@@ -12,25 +11,8 @@ from ..models import Service
 from ..serializers import BookingSerializer, CategorySerializer
 from ..services import account_service, admin_service, booking_service, catalog_service, contractor_service
 from ..services.service_errors import RecordNotFound, WorkflowError
-from .request_helpers import IsMarketplaceAdmin, body, service_error_response, user_data
-
-
-@require_POST
-@csrf_protect
-def admin_register(request):
-    data = body(request)
-    try:
-        user = account_service.register_first_admin(
-            data.get("username"), data.get("name"), data.get("email"), data.get("password")
-        )
-    except ValidationError as error:
-        return JsonResponse({"detail": " ".join(error.messages)}, status=400)
-    except WorkflowError as error:
-        return JsonResponse({"detail": error.detail}, status=error.status_code)
-    except IntegrityError:
-        return JsonResponse({"detail": "Username already registered."}, status=409)
-    login(request, user)
-    return JsonResponse({"user": user_data(user)}, status=201)
+from ..jwt_sessions import start_session
+from .request_helpers import portal_session, IsMarketplaceAdmin, body, service_error_response, user_data
 
 
 @require_POST
@@ -42,16 +24,42 @@ def admin_sign_in(request):
     )
     if not user:
         return JsonResponse({"detail": "Invalid administrator credentials."}, status=403)
-    login(request, user)
-    return JsonResponse({"user": user_data(user)})
+    return start_session(request, user, {"user": user_data(user)})
 
 
 @ensure_csrf_cookie
 def admin_session(request):
-    user = request.user
-    return JsonResponse({
-        "user": user_data(user) if IsMarketplaceAdmin().has_permission(request, None) else None
-    })
+    return portal_session(request, IsMarketplaceAdmin())
+
+
+class AdminCreateSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    name = serializers.CharField(max_length=150)
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def create(self, validated_data):
+        try:
+            return account_service.create_admin(**validated_data)
+        except ValidationError as error:
+            raise serializers.ValidationError(error.messages)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_admins(request):
+    serializer = AdminCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        user = serializer.save()
+    except IntegrityError:
+        return Response({"detail": "Username or email already registered."}, status=409)
+    return Response({
+        "id": user.pk,
+        "username": user.username,
+        "name": user.first_name or user.username,
+        "email": user.email,
+    }, status=201)
 
 
 class AdminServiceSerializer(serializers.ModelSerializer):
@@ -202,6 +210,46 @@ def contractor_data(contractor):
         "category_name": contractor.category.name,
         "active": contractor.user.is_active,
     }
+
+
+def contractor_application_data(application):
+    return {
+        "id": application.pk,
+        "name": application.user.first_name or application.user.username,
+        "email": application.user.email,
+        "phone": application.phone,
+        "category_id": application.category_id,
+        "category_name": application.category.name,
+        "status": application.status,
+        "created_at": application.created_at.isoformat(),
+    }
+
+
+@api_view(["GET"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_contractor_applications(request):
+    return Response([
+        contractor_application_data(application)
+        for application in contractor_service.contractor_applications()
+    ])
+
+
+class ContractorApplicationReviewSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["approve", "deny"])
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_review_contractor_application(request, pk):
+    serializer = ContractorApplicationReviewSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        application = contractor_service.review_contractor_application(
+            pk, serializer.validated_data["action"], request.user
+        )
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+    return Response(contractor_application_data(application))
 
 
 @api_view(["GET", "POST"])

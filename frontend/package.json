@@ -1,1 +1,19 @@
-{"name":"ontract-b2c","version":"0.1.0","private":true,"type":"module","scripts":{"dev":"vite --host localhost --port 5173 --strictPort","build":"vite build"},"dependencies":{"react":"^19.0.0","react-dom":"^19.0.0"},"devDependencies":{"vite":"^6.4.1"}}
+{
+  "name": "ontract-b2c",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host localhost --port 5173 --strictPort",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@reduxjs/toolkit": "^2.0.0",
+    "react-redux": "^9.2.0"
+  },
+  "devDependencies": {
+    "vite": "^6.4.1"
+  }
+}

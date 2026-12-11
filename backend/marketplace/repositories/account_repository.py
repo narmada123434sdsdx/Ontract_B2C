@@ -1,5 +1,4 @@
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Permission
 from django.db import transaction
 
 from ..models import Customer
@@ -14,11 +13,8 @@ def create_customer(username, name, password):
     return user
 
 
-def create_first_admin(username, name, email, password):
+def create_admin(username, name, email, password):
     with transaction.atomic():
-        Permission.objects.select_for_update().order_by("pk").first()
-        if get_user_model().objects.filter(is_staff=True).exists():
-            return None
         user = get_user_model()(username=username, email=email, first_name=name, is_staff=True)
         user.set_password(password)
         user.save()

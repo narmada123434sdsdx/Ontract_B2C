@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
@@ -40,6 +41,34 @@ class Contractor(models.Model):
     category = models.ForeignKey(Category, on_delete=models.PROTECT)
     phone = models.CharField(max_length=15)
     def __str__(self): return self.user.first_name or self.user.username
+
+
+class ContractorApplication(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        APPROVED = "APPROVED", "Approved"
+        DENIED = "DENIED", "Denied"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="contractor_application",
+    )
+    category = models.ForeignKey(Category, on_delete=models.PROTECT)
+    phone = models.CharField(max_length=15)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_contractor_applications",
+    )
+
+    def __str__(self):
+        return f"{self.user} contractor application ({self.status})"
 
 
 class Booking(models.Model):
@@ -102,3 +131,11 @@ class ProviderSettlement(models.Model):
     commission = models.DecimalField(max_digits=10, decimal_places=2)
     mode = models.CharField(max_length=20, default="DEMO")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class JWTSession(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    refresh_id = models.UUIDField(default=uuid.uuid4, editable=False)
+    password_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField(db_index=True)

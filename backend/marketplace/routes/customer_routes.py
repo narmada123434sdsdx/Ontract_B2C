@@ -1,4 +1,3 @@
-from django.contrib.auth import login, logout
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.http import JsonResponse
@@ -11,14 +10,13 @@ from rest_framework.response import Response
 from ..serializers import BookingSerializer, CategorySerializer, ServiceSerializer
 from ..services import account_service, booking_service, catalog_service
 from ..services.service_errors import RecordNotFound, WorkflowError
-from .request_helpers import IsCustomer, body, service_error_response, user_data
+from ..jwt_sessions import end_session, refresh_session, start_session
+from .request_helpers import portal_session, IsCustomer, body, service_error_response, user_data
 
 
 @ensure_csrf_cookie
 def session_info(request):
-    return JsonResponse({
-        "user": user_data(request.user) if IsCustomer().has_permission(request, None) else None
-    })
+    return portal_session(request, IsCustomer())
 
 
 @require_POST
@@ -33,8 +31,7 @@ def register(request):
         return JsonResponse({"detail": " ".join(error.messages)}, status=400)
     except IntegrityError:
         return JsonResponse({"detail": "Email already registered."}, status=409)
-    login(request, user)
-    return JsonResponse({"user": user_data(user)}, status=201)
+    return start_session(request, user, {"user": user_data(user)}, status=201)
 
 
 @require_POST
@@ -46,15 +43,19 @@ def sign_in(request):
     )
     if user is None:
         return JsonResponse({"detail": "Invalid email or password."}, status=401)
-    login(request, user)
-    return JsonResponse({"user": user_data(user)})
+    return start_session(request, user, {"user": user_data(user)})
 
 
 @require_POST
 @csrf_protect
 def sign_out(request):
-    logout(request)
-    return JsonResponse({"user": None})
+    return end_session(request)
+
+
+@require_POST
+@csrf_protect
+def refresh(request):
+    return refresh_session(request)
 
 
 @api_view(["GET"])
