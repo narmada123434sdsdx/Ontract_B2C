@@ -2,15 +2,14 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.utils import timezone
 
 from ..repositories import account_repository, booking_repository, contractor_repository
-from ..models import Booking, Contractor, ContractorApplication
+from ..models import Booking, ContractorApplication
 from .service_errors import RecordNotFound, WorkflowError
 
 
 def validate_contractor(attrs):
-    email = attrs["email"].lower()
+    email = attrs["email"].strip().lower()
     if account_repository.username_exists(email, case_insensitive=True):
         raise ValidationError("Email already registered.")
     user = get_user_model()(username=email, email=email, first_name=attrs["name"])
@@ -18,16 +17,6 @@ def validate_contractor(attrs):
         validate_password(attrs["password"], user)
     except ValidationError as error:
         raise ValidationError({"password": error.messages})
-
-
-def create_contractor(attrs):
-    return contractor_repository.create_contractor(
-        attrs["name"],
-        attrs["email"].lower(),
-        attrs["password"],
-        attrs["phone"],
-        attrs["category"],
-    )
 
 
 def submit_contractor_application(attrs):
@@ -53,23 +42,9 @@ def review_contractor_application(pk, action, reviewer):
         if application.status != ContractorApplication.Status.PENDING:
             raise WorkflowError("This application has already been reviewed.", status_code=409)
 
-        if action == "approve":
-            Contractor.objects.create(
-                user=application.user,
-                category=application.category,
-                phone=application.phone,
-            )
-            application.user.is_active = True
-            application.user.save(update_fields=["is_active"])
-            application.status = ContractorApplication.Status.APPROVED
-        elif action == "deny":
-            application.status = ContractorApplication.Status.DENIED
-        else:
+        if action not in ("approve", "deny"):
             raise WorkflowError("Choose approve or deny.")
-
-        application.reviewed_at = timezone.now()
-        application.reviewed_by = reviewer
-        application.save(update_fields=["status", "reviewed_at", "reviewed_by"])
+        contractor_repository.record_application_review(application, action, reviewer)
     return application
 
 
@@ -112,8 +87,8 @@ def perform_job_action(pk, contractor, action):
             booking.status = Booking.Status.SERVICE_COMPLETED
         else:
             raise WorkflowError("Invalid job action.")
-        booking_repository.save_booking(booking, ["status", "contractor"])
-        booking_repository.change_assignment_statuses(
+        contractor_repository.save_job_status(booking)
+        contractor_repository.change_assignment_statuses(
             booking,
             ["ASSIGNED", "IN_PROGRESS"],
             {"accept": "IN_PROGRESS", "reject": "REJECTED", "complete": "SERVICE_COMPLETED"}[action],

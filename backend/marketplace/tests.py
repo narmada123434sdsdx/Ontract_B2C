@@ -235,6 +235,15 @@ class MarketplaceTests(TestCase):
             "password": denied_data["password"],
         }, denied_client).status_code, 403)
 
+    def test_admin_cannot_directly_create_contractor(self):
+        User = get_user_model()
+        User.objects.create_superuser(username="no-bypass", password="Admin!Pass4589")
+        self.assertEqual(self.post("/api/admin/login/", {"username":"no-bypass", "password":"Admin!Pass4589"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/contractors/").status_code, 200)
+        response = self.post("/api/admin/contractors/", {"name":"Bypass", "email":"bypass@example.com", "password":"Cloud!River4589", "phone":"9876543210", "category":self.service.category_id})
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(User.objects.filter(username="bypass@example.com").exists())
+
     def test_contractor_assignment_and_access(self):
         from datetime import time
         from .models import Contractor
@@ -244,9 +253,15 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.post("/api/admin/login/", {"username": admin.username, "password": "Admin!Pass4589"}).status_code, 200)
         cat = self.service.category
         def create(email):
-            r=self.post("/api/admin/contractors/", {"name":"Partner","email":email,"password":"Cloud!River4589","phone":"9876543210","category":cat.id})
-            self.assertEqual(r.status_code,201,r.content)
-            return r.json()["id"]
+            data = {"name":"Partner","email":email,"password":"Cloud!River4589","phone":"9876543210","category":cat.id}
+            applicant = Client(enforce_csrf_checks=True)
+            applicant.get("/api/contractor/session/")
+            r = self.post("/api/contractor/register/", data, applicant)
+            self.assertEqual(r.status_code, 201, r.content)
+            application = next(row for row in self.client.get("/api/admin/contractor-applications/").json() if row["email"] == email)
+            r = self.post(f"/api/admin/contractor-applications/{application['id']}/review/", {"action":"approve"})
+            self.assertEqual(r.status_code, 200, r.content)
+            return Contractor.objects.get(user__username=email).pk
         c1=create("partner1@example.com")
         c2=create("partner2@example.com")
         b=Booking.objects.create(customer=Customer.objects.create(user=customer,full_name=customer.username,email=customer.email),service=self.service,price=500,provider_amount=400,commission_amount=100,commission_percent=20,scheduled_date=timezone.localdate()+timedelta(days=1),scheduled_time=time(10),address="House 12, Hyderabad",phone="9876543210")
