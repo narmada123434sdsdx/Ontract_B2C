@@ -281,6 +281,8 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.post(settle,{}).status_code,400)
         self.assertEqual(self.post(pay,{"amount":1},buyer).json()["status"],"PAID")
         self.assertEqual(self.post(pay,{},buyer).status_code,200)
+        self.assertEqual(self.post(settle,{}).status_code,400)
+        self.assertEqual(self.post(f"/api/bookings/{b.pk}/review/",{"rating":5},buyer).status_code,201)
         self.assertEqual(self.post(settle,{}).json()["status"],"COMPLETED")
         self.assertEqual(self.post(settle,{}).status_code,200)
         from .models import Payment, ProviderSettlement, Review
@@ -289,7 +291,6 @@ class MarketplaceTests(TestCase):
         self.assertEqual(ProviderSettlement.objects.count(),1)
         self.assertEqual(ProviderSettlement.objects.get(booking=b).amount,400)
         self.assertEqual(ProviderSettlement.objects.get(booking=b).commission,100)
-        self.assertEqual(self.post(f"/api/bookings/{b.pk}/review/",{"rating":5},buyer).status_code,201)
         self.assertEqual(Review.objects.get(booking=b).rating,5)
         self.assertEqual(buyer.get("/api/contractor/jobs/").status_code,403)
 
@@ -309,6 +310,8 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.client.post("/api/refresh/").status_code, 403)
         self.assertEqual(self.client.post("/api/logout/").status_code, 403)
 
+        mismatch = self.client.post("/api/refresh/", "{}", content_type="application/json", HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value, HTTP_X_ONTRACT_SESSION="wrong-session")
+        self.assertEqual(mismatch.status_code, 409)
         previous_refresh = self.client.cookies[REFRESH_COOKIE].value
         with self.settings(JWT_ACCESS_SECONDS=300):
             refreshed = self.post("/api/refresh/", {})

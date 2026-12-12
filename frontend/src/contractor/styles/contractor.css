@@ -65,3 +65,13 @@
 .contractor-portal .ad-heading h1{font-size:24px}
 .contractor-portal .ad-account span{display:none}
 }
+
+@media(max-width:760px){
+.contractor-portal .ad-top,.contractor-portal .ad-heading,.contractor-portal .ad-panel-title,.contractor-portal .ad-account{flex-wrap:wrap}
+.contractor-portal .ad-table-wrap{max-width:100%;overflow-x:auto}
+.contractor-portal .ad-review-actions{flex-wrap:wrap}
+.contractor-portal .ad-login-card{min-width:0;padding:20px}
+.contractor-portal .ad-login input,.contractor-portal .ad-login select{width:100%;min-width:0}
+.contractor-portal .ad-shell button,.contractor-portal .ad-login button{min-height:44px}
+}
+@media(max-width:380px){.contractor-portal .ad-content{padding:10px} .contractor-portal .ad-metrics{grid-template-columns:1fr}}

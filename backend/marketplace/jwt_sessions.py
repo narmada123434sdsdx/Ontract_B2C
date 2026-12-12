@@ -106,6 +106,9 @@ def refresh_session(request):
     session = find_session(claims, lock=True)
     if not is_active(session):
         return token_response({"detail": "Session expired. Please sign in again."}, 401)
+    expected = request.headers.get("X-Ontract-Session")
+    if expected and expected != str(session.pk):
+        return token_response({"code": "session_changed", "detail": "Your session changed."}, 409)
     if session.refresh_id != claims["jti"]:
         return token_response({"detail": "This refresh token has already been used."}, 409)
     access = read_claims(request, "access")

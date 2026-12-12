@@ -19,7 +19,7 @@ from .request_helpers import portal_session, IsMarketplaceAdmin, body, service_e
 @csrf_protect
 def admin_sign_in(request):
     data = body(request)
-    user = account_service.authenticate_admin(
+    user = admin_service.authenticate_admin(
         request, data.get("username"), data.get("password")
     )
     if not user:
@@ -40,7 +40,7 @@ class AdminCreateSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         try:
-            return account_service.create_admin(**validated_data)
+            return admin_service.create_admin(**validated_data)
         except ValidationError as error:
             raise serializers.ValidationError(error.messages)
 
@@ -113,7 +113,7 @@ def admin_bookings(request):
 @permission_classes([IsMarketplaceAdmin])
 def admin_booking_status(request, pk):
     try:
-        booking = booking_service.set_admin_booking_status(pk, request.data.get("status"))
+        booking = admin_service.set_admin_booking_status(pk, request.data.get("status"))
     except (RecordNotFound, WorkflowError) as error:
         return service_error_response(error)
     return Response(BookingSerializer(booking).data)
@@ -230,7 +230,7 @@ def contractor_application_data(application):
 def admin_contractor_applications(request):
     return Response([
         contractor_application_data(application)
-        for application in contractor_service.contractor_applications()
+        for application in admin_service.contractor_applications()
     ])
 
 
@@ -244,7 +244,7 @@ def admin_review_contractor_application(request, pk):
     serializer = ContractorApplicationReviewSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     try:
-        application = contractor_service.review_contractor_application(
+        application = admin_service.review_contractor_application(
             pk, serializer.validated_data["action"], request.user
         )
     except (RecordNotFound, WorkflowError) as error:
@@ -275,7 +275,7 @@ def admin_assign(request, pk):
     serializer = AssignmentSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     try:
-        booking = contractor_service.assign_booking(
+        booking = admin_service.assign_booking(
             pk, serializer.validated_data.get("contractor_id")
         )
     except (RecordNotFound, WorkflowError) as error:
@@ -296,6 +296,7 @@ def admin_finance(request):
             "commission": booking.commission_amount,
             "provider_amount": booking.provider_amount,
             "reference": str(booking.payment.reference),
+            "rating": booking.review.rating if hasattr(booking, "review") else None,
             "settlement_status": (
                 "DEMO_SETTLED" if admin_service.booking_has_settlement(booking) else "PENDING"
             ),

@@ -77,3 +77,13 @@
 .admin-portal .ad-account span{display:none}
 .admin-portal .ad-admin-form{grid-template-columns:1fr}
 }
+
+@media(max-width:760px){
+.admin-portal .ad-top,.admin-portal .ad-heading,.admin-portal .ad-panel-title,.admin-portal .ad-account{flex-wrap:wrap}
+.admin-portal .ad-table-wrap{max-width:100%;overflow-x:auto}
+.admin-portal .ad-review-actions{flex-wrap:wrap}
+.admin-portal .ad-login-card{min-width:0;padding:20px}
+.admin-portal .ad-login input,.admin-portal .ad-login select{width:100%;min-width:0}
+.admin-portal .ad-shell button,.admin-portal .ad-login button{min-height:44px}
+}
+@media(max-width:380px){.admin-portal .ad-content{padding:10px} .admin-portal .ad-metrics{grid-template-columns:1fr}}
