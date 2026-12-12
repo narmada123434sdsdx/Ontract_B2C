@@ -1,7 +1,7 @@
 import { store } from "../redux/store";
 import { clearSession } from "../redux/authActions";
 
-const credentials = /^(?:contractor\/)?(?:login|register)\/$/;
+const credentials = /^(?:login|register|admin\/login|contractor\/login)\/$/;
 const sessionEndpoint = /^(?:(?:admin|contractor)\/)?session\/$/;
 const publicCatalog = /^(categories|services)\/$/;
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("ontract-auth");
@@ -50,16 +50,16 @@ async function request(path, data, expectedSession) {
     return json;
 }
 
-function refresh() {
+function refresh(expected = null) {
     if (!refreshInFlight) {
         refreshInFlight = withAuthLock(async () => {
             try {
-                return await request("refresh/", {});
+                return await request("refresh/", {}, expected);
             } catch (error) {
-                if (error.status !== 409) throw error;
+                if (error.status !== 409 || error.code === "session_changed") throw error;
                 // An older browser without Web Locks can lose a refresh race in another tab.
                 await new Promise(resolve => setTimeout(resolve, 250));
-                return request("refresh/", {});
+                return request("refresh/", {}, expected);
             }
         }).finally(() => { refreshInFlight = null; });
     }
@@ -100,6 +100,10 @@ export default async function api(path, data) {
             }
         });
     }
+    if (path === "contractor/register/") {
+        if (!csrfToken()) await request("session/");
+        return request(path, data);
+    }
     if (publicCatalog.test(path)) return request(path, data);
 
     const expected = sessionId;
@@ -111,7 +115,7 @@ export default async function api(path, data) {
             result = await request(path, data, expected);
         } catch (error) {
             if (error.status !== 401 || version !== generation) throw error;
-            const refreshed = await refresh();
+            const refreshed = await refresh(expected);
             if (refreshed.sessionId !== expected || version !== generation) {
                 throw Object.assign(new Error("Your session changed. Please sign in again."), { code: "session_changed" });
             }

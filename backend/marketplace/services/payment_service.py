@@ -35,6 +35,8 @@ def record_demo_settlement(pk):
             or payment.amount != booking.price
         ):
             raise WorkflowError("A recorded customer payment is required before settlement.")
+        if not payment_repository.review_for_booking(booking):
+            raise WorkflowError("Customer rating is required before closure.")
         payment_repository.create_settlement(booking)
         booking.status = Booking.Status.COMPLETED
         booking_repository.save_booking(booking, ["status"])
@@ -46,8 +48,8 @@ def submit_review(pk, customer, validated_data):
         booking = booking_repository.lock_customer_booking(pk, customer)
         if booking is None:
             raise RecordNotFound
-        if booking.status != Booking.Status.COMPLETED or not payment_repository.settlement_for_booking(booking):
-            raise WorkflowError("Reviews are available after booking closure.")
+        if booking.status not in (Booking.Status.PAID, Booking.Status.COMPLETED) or not payment_repository.payment_for_booking(booking):
+            raise WorkflowError("Reviews are available after payment.")
         if payment_repository.review_for_booking(booking):
             raise WorkflowError("Review already submitted.", status_code=409)
         payment_repository.create_review(booking, validated_data)

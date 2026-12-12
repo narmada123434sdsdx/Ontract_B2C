@@ -23,3 +23,8 @@ def finance():
 
 def booking_has_settlement(booking):
     return admin_repository.booking_has_settlement(booking)
+
+# Admin-facing operations backed by shared domain services.
+from .account_service import authenticate_admin, create_admin
+from .booking_service import set_admin_booking_status
+from .contractor_service import contractor_applications, review_contractor_application, assign_booking

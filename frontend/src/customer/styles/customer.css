@@ -103,3 +103,11 @@
 .customer-portal .booking-row{flex-direction:column}
 .customer-portal .booking-row>div:last-child{align-items:flex-start}
 }
+
+@media(max-width:530px){
+.customer-portal nav,.customer-portal .account,.customer-portal .section-head{flex-wrap:wrap;gap:8px}
+.customer-portal .dialog{padding:20px;min-width:0}
+.customer-portal .booking-row{overflow-wrap:anywhere}
+.customer-portal .primary,.customer-portal .outline{min-height:44px;white-space:normal}
+.customer-portal .categories{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

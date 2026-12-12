@@ -1,13 +1,15 @@
 from django.db.models import Count
+from django.db import connection
 
 from ..models import Booking, Contractor, Customer, Service
 
 
 def overview():
-    bookings = Booking.objects.all()
-    counts = dict(bookings.values_list("status").annotate(total=Count("id")))
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT status, COUNT(*) FROM marketplace_booking GROUP BY status")
+        counts = dict(cursor.fetchall())
     return {
-        "bookings": bookings.count(),
+        "bookings": sum(counts.values()),
         "pending": counts.get("PENDING", 0),
         "confirmed": counts.get("CONFIRMED", 0),
         "completed": counts.get("COMPLETED", 0),
@@ -45,7 +47,7 @@ def list_contractors():
 
 def finance_bookings():
     return Booking.objects.filter(payment__isnull=False).select_related(
-        "customer", "contractor__user", "payment", "settlement"
+        "customer", "contractor__user", "payment", "settlement", "review"
     ).order_by("-payment__created_at")
 
 
