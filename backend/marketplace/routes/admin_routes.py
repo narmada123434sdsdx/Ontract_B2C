@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from ..models import Service
 from ..serializers import BookingSerializer, CategorySerializer
-from ..services import account_service, admin_service, booking_service, catalog_service, contractor_service
+from ..services import account_service, admin_service, booking_service, catalog_service
 from ..services.service_errors import RecordNotFound, WorkflowError
 from ..jwt_sessions import start_session
 from .request_helpers import portal_session, IsMarketplaceAdmin, body, service_error_response, user_data
@@ -181,25 +181,6 @@ def admin_category_update(request, pk):
     return Response(serializer.data)
 
 
-class ContractorCreateSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=150)
-    email = serializers.EmailField(max_length=150)
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
-    phone = serializers.RegexField(r"^[0-9]{10}$")
-    category = serializers.PrimaryKeyRelatedField(queryset=catalog_service.categories_queryset())
-
-    def validate(self, attrs):
-        try:
-            contractor_service.validate_contractor(attrs)
-        except ValidationError as error:
-            detail = error.message_dict if hasattr(error, "message_dict") else error.messages[0]
-            raise serializers.ValidationError(detail)
-        return attrs
-
-    def create(self, attrs):
-        return contractor_service.create_contractor(attrs)
-
-
 def contractor_data(contractor):
     return {
         "id": contractor.pk,
@@ -252,18 +233,10 @@ def admin_review_contractor_application(request, pk):
     return Response(contractor_application_data(application))
 
 
-@api_view(["GET", "POST"])
+@api_view(["GET"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_contractors(request):
-    if request.method == "GET":
-        return Response([contractor_data(row) for row in admin_service.contractors()])
-    serializer = ContractorCreateSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    try:
-        contractor = serializer.save()
-    except IntegrityError:
-        return Response({"detail": "Email already registered."}, status=409)
-    return Response(contractor_data(contractor), status=201)
+    return Response([contractor_data(row) for row in admin_service.contractors()])
 
 
 @api_view(["POST"])
