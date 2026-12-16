@@ -57,3 +57,18 @@ REST_FRAMEWORK = {"DEFAULT_AUTHENTICATION_CLASSES": ["marketplace.authentication
 
 # Local demonstration only; no real transactions are processed.
 DEMO_PAYMENTS_ENABLED = DEBUG and os.environ.get("DEMO_PAYMENTS_ENABLED", "true").lower() == "true"
+
+# Login notifications: console backend is safe for local demonstration.
+# Configure SMTP in .env to enable real delivery; never commit credentials.
+LOGIN_EMAIL_ENABLED = os.environ.get("LOGIN_EMAIL_ENABLED", "false").lower() == "true"
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").lower() == "true"
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() == "true"
+EMAIL_TIMEOUT = 5
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER or "ontract@localhost"
+if EMAIL_USE_TLS and EMAIL_USE_SSL:
+    raise ImproperlyConfigured("Enable either EMAIL_USE_TLS or EMAIL_USE_SSL, not both.")

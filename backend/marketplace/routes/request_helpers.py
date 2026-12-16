@@ -4,7 +4,7 @@ from django.http import Http404
 from rest_framework.permissions import BasePermission, IsAdminUser
 from rest_framework.response import Response
 
-from ..jwt_sessions import REFRESH_COOKIE, access_session, token_response
+from ..jwt_sessions import cookie_name, request_portal, access_session, token_response
 from ..services import account_service
 from ..services.service_errors import RecordNotFound
 
@@ -63,7 +63,7 @@ class IsContractor(BasePermission):
 
 def portal_session(request, permission):
     session = access_session(request)
-    data = {"user": None, "canRefresh": session is None and REFRESH_COOKIE in request.COOKIES}
+    data = {"user": None, "canRefresh": session is None and cookie_name(request_portal(request), "refresh") in request.COOKIES}
     if session:
         request.user = session.user
         if permission.has_permission(request, None):

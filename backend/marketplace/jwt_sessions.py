@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import jwt
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import JsonResponse
 from django.middleware.csrf import rotate_token
@@ -12,8 +13,23 @@ from django.utils.crypto import constant_time_compare
 
 from .models import JWTSession
 
-ACCESS_COOKIE = "__Host-ontract-access" if settings.SESSION_COOKIE_SECURE else "ontract-access"
-REFRESH_COOKIE = "__Host-ontract-refresh" if settings.SESSION_COOKIE_SECURE else "ontract-refresh"
+def request_portal(request):
+    """Determine the portal from the server's API route, never a client-supplied role."""
+    if request.path_info.startswith("/api/admin/"):
+        return "admin"
+    if request.path_info.startswith("/api/contractor/"):
+        return "contractor"
+    return "customer"
+
+
+def cookie_name(portal, kind):
+    prefix = "__Host-" if settings.SESSION_COOKIE_SECURE else ""
+    return f"{prefix}ontract-{portal}-{kind}"
+
+
+# Customer cookie aliases used by older tests and integrations.
+ACCESS_COOKIE = cookie_name("customer", "access")
+REFRESH_COOKIE = cookie_name("customer", "refresh")
 
 
 def token_response(data, status=200):
@@ -23,7 +39,8 @@ def token_response(data, status=200):
 
 
 def read_claims(request, kind):
-    cookie = ACCESS_COOKIE if kind == "access" else REFRESH_COOKIE
+    portal = request_portal(request)
+    cookie = cookie_name(portal, kind)
     value = request.COOKIES.get(cookie)
     if not value:
         return None
@@ -31,9 +48,9 @@ def read_claims(request, kind):
         claims = jwt.decode(
             value, settings.JWT_SIGNING_KEY, algorithms=["HS256"],
             issuer=settings.JWT_ISSUER, audience=settings.JWT_AUDIENCE,
-            options={"require": ["exp", "iat", "iss", "aud", "sub", "sid", "jti", "kind"]},
+            options={"require": ["exp", "iat", "iss", "aud", "sub", "sid", "jti", "kind", "portal"]},
         )
-        if claims["kind"] != kind:
+        if claims["kind"] != kind or claims["portal"] != portal:
             return None
         claims["sid"] = uuid.UUID(claims["sid"])
         claims["jti"] = uuid.UUID(claims["jti"])
@@ -65,16 +82,16 @@ def access_session(request):
     return session if is_active(session) else None
 
 
-def set_tokens(response, session):
+def set_tokens(response, session, portal):
     now = timezone.now()
     for kind, cookie, expiry, token_id in (
-        ("access", ACCESS_COOKIE, min(session.expires_at, now + timedelta(seconds=settings.JWT_ACCESS_SECONDS)), uuid.uuid4()),
-        ("refresh", REFRESH_COOKIE, session.expires_at, session.refresh_id),
+        ("access", cookie_name(portal, "access"), min(session.expires_at, now + timedelta(seconds=settings.JWT_ACCESS_SECONDS)), uuid.uuid4()),
+        ("refresh", cookie_name(portal, "refresh"), session.expires_at, session.refresh_id),
     ):
         token = jwt.encode({
             "iss": settings.JWT_ISSUER, "aud": settings.JWT_AUDIENCE,
             "sub": str(session.user_id), "sid": str(session.pk), "jti": str(token_id),
-            "kind": kind, "iat": now, "exp": expiry,
+            "kind": kind, "portal": portal, "iat": now, "exp": expiry,
         }, settings.JWT_SIGNING_KEY, algorithm="HS256")
         response.set_cookie(
             cookie, token, max_age=max(0, int((expiry - now).total_seconds())),
@@ -96,8 +113,11 @@ def start_session(request, user, data, status=200):
         user=user, password_hash=user.get_session_auth_hash(),
         expires_at=timezone.now() + timedelta(seconds=settings.JWT_SESSION_SECONDS),
     )
+    # Record a successful admin sign-in, not refreshes or failed credentials.
+    if user.is_staff:
+        get_user_model().objects.filter(pk=user.pk).update(last_login=timezone.now())
     rotate_token(request)
-    return set_tokens(token_response({**data, "sessionId": str(session.pk)}, status), session)
+    return set_tokens(token_response({**data, "sessionId": str(session.pk)}, status), session, request_portal(request))
 
 
 @transaction.atomic
@@ -116,7 +136,7 @@ def refresh_session(request):
         return token_response({"sessionId": str(session.pk)})
     session.refresh_id = uuid.uuid4()
     session.save(update_fields=["refresh_id"])
-    return set_tokens(token_response({"sessionId": str(session.pk)}), session)
+    return set_tokens(token_response({"sessionId": str(session.pk)}), session, request_portal(request))
 
 
 def end_session(request):
@@ -127,6 +147,7 @@ def end_session(request):
     revoke(request)
     rotate_token(request)
     response = token_response({"user": None})
-    for cookie in (ACCESS_COOKIE, REFRESH_COOKIE):
+    for kind in ("access", "refresh"):
+        cookie = cookie_name(request_portal(request), kind)
         response.delete_cookie(cookie, path="/", samesite="Lax")
     return response

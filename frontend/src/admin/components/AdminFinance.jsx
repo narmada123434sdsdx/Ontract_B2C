@@ -1,0 +1,567 @@
+import React, { useEffect, useMemo, useState } from "react";
+import AdminPagination from "./AdminPagination";
+import "../styles/admin-finance.css";
+
+const ref = id => "ON-" + String(id).padStart(5, "0");
+
+const isRecorded = r =>
+  r.payment_status === "RECORDED" ||
+  (!r.payment_status && !!r.reference);
+
+const isSimulation = r =>
+  ["DEMO", "RAZORPAY_TEST", "ONTRACT_SANDBOX"]
+    .includes(r.payment_mode);
+
+const isSettled = r =>
+  ["DEMO_SETTLED", "SETTLED"].includes(r.settlement_status);
+
+const ratingReady = r =>
+  Number(r.rating) >= 1 && Number(r.rating) <= 5;
+
+const paise = n => Math.round((Number(n) || 0) * 100);
+
+const sum = (rows, field) =>
+  rows.reduce((total, row) => total + paise(row[field]), 0) / 100;
+
+const amount = n =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(Number(n || 0));
+
+const date = value => {
+  if (!value) return "—";
+
+  const d = new Date(value);
+
+  return Number.isNaN(d.getTime())
+    ? "—"
+    : d.toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+};
+
+const modeLabel = value =>
+  ({
+    DEMO: "Demo payment",
+    RAZORPAY_TEST: "Razorpay test",
+    ONTRACT_SANDBOX: "Ontract sandbox",
+    RAZORPAY_LIVE: "Razorpay live",
+  })[value] || (value ? "Other / " + value : "Not recorded");
+
+function metricData(rows) {
+  const simulated = rows.filter(
+    r => isRecorded(r) && isSimulation(r)
+  );
+
+  const settled = simulated.filter(isSettled);
+
+  const pending = simulated.filter(r => !isSettled(r));
+
+  const unpaid = rows.filter(r => !isRecorded(r));
+
+  return [
+    {
+      label: "Recorded payments",
+      value: sum(simulated, "amount"),
+      note: simulated.length + " test/demo payments",
+      symbol: "₹",
+    },
+    {
+      label: "Platform commission",
+      value: sum(simulated, "commission"),
+      note: "Booked commission · test/demo",
+      symbol: "%",
+    },
+    {
+      label: "Awaiting settlement",
+      value: sum(pending, "provider_amount"),
+      note: pending.length + " test/demo records",
+      symbol: "↗",
+    },
+    {
+      label: "Provider settled",
+      value: sum(settled, "settled_amount"),
+      note: settled.length + " simulated closures",
+      symbol: "✓",
+    },
+    {
+      label: "Awaiting customer payment",
+      value: sum(unpaid, "amount"),
+      note: unpaid.length + " unpaid bookings",
+      symbol: "○",
+    },
+  ];
+}
+
+function matchesStatus(r, filter) {
+  if (filter === "UNPAID") return !isRecorded(r);
+
+  if (filter === "PENDING")
+    return isRecorded(r) && !isSettled(r);
+
+  if (filter === "RATING")
+    return isRecorded(r) && !isSettled(r) && !ratingReady(r);
+
+  if (filter === "READY")
+    return (
+      isRecorded(r) &&
+      !isSettled(r) &&
+      ratingReady(r) &&
+      isSimulation(r) &&
+      r.booking_status === "PAID"
+    );
+
+  if (filter === "SETTLED") return isSettled(r);
+
+  return true;
+}
+
+function PaymentBadge({ row }) {
+  return (
+    <span
+      className={
+        "fin-badge " + (isRecorded(row) ? "fin-ok" : "fin-warn")
+      }
+    >
+      {isRecorded(row)
+        ? isSimulation(row)
+          ? "Paid · test/demo"
+          : "Recorded"
+        : "Awaiting payment"}
+    </span>
+  );
+}
+
+function SettlementBadge({ row }) {
+  if (!isRecorded(row))
+    return (
+      <span className="fin-badge fin-neutral">
+        Not payable yet
+      </span>
+    );
+
+  if (isSettled(row))
+    return (
+      <span className="fin-badge fin-ok">
+        {isSimulation(row) ? "Demo settled" : "Settled"}
+      </span>
+    );
+
+  return (
+    <span className="fin-badge fin-warn">
+      {ratingReady(row) ? "Pending settlement" : "Awaiting rating"}
+    </span>
+  );
+}
+
+function PaymentDetails({ row, close, settle, busy }) {
+  useEffect(() => {
+    function handler(event) {
+      if (event.key === "Escape" && !busy) close();
+    }
+
+    document.addEventListener("keydown", handler);
+
+    return () => document.removeEventListener("keydown", handler);
+  }, [close, busy]);
+
+  const details = [
+    ["Booking", ref(row.id)],
+    ["Service", row.service_name],
+    ["Customer", row.customer_name],
+    ["Contractor", row.contractor_name],
+    ["Booking status", row.booking_status],
+    ["Payment mode", modeLabel(row.payment_mode)],
+    ["Transaction reference", row.reference],
+    ["Gateway order ID", row.gateway_order_id],
+    ["Gateway payment ID", row.gateway_payment_id],
+    ["Payment recorded", date(row.paid_at)],
+    [
+      "Customer rating",
+      ratingReady(row) ? row.rating + "/5" : "Not submitted",
+    ],
+    ["Settlement recorded", date(row.settled_at)],
+  ];
+
+  const canSettle = matchesStatus(row, "READY") && !busy;
+
+  return (
+    <div
+      className="ad-overlay"
+      onClick={event => {
+        if (event.target === event.currentTarget && !busy) close();
+      }}
+    >
+      <section
+        className="fin-details"
+        role="dialog"
+        aria-modal="true"
+        aria-label={"Payment details " + ref(row.id)}
+      >
+        <div className="fin-detail-header">
+          <div>
+            <small>Payment details</small>
+            <h2>{ref(row.id)}</h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={close}
+            disabled={busy}
+            aria-label="Close payment details"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="fin-detail-amount">
+          <small>
+            {isRecorded(row) ? "Recorded amount" : "Amount due"}
+          </small>
+
+          <strong>{amount(row.amount)}</strong>
+          <PaymentBadge row={row} />
+        </div>
+
+        <div className="fin-detail-money">
+          <div>
+            <small>Commission</small>
+            <b>{amount(row.commission)}</b>
+          </div>
+
+          <div>
+            <small>Contractor amount</small>
+            <b>{amount(row.provider_amount)}</b>
+          </div>
+
+          <div>
+            <small>Settlement recorded</small>
+            <b>
+              {isSettled(row) ? amount(row.settled_amount) : "—"}
+            </b>
+          </div>
+        </div>
+
+        <dl className="fin-detail-fields">
+          {details.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value ?? "—"}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="fin-detail-footer">
+          <SettlementBadge row={row} />
+
+          {canSettle && (
+            <button
+              type="button"
+              className="ad-primary"
+              onClick={() => settle(row.id)}
+            >
+              Close &amp; demo settle
+            </button>
+          )}
+
+          {isRecorded(row) &&
+            !isSimulation(row) &&
+            !isSettled(row) && (
+              <small>Live payout integration is not configured.</small>
+            )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+const filters = [
+  ["ALL", "All bookings"],
+  ["UNPAID", "Awaiting payment"],
+  ["RATING", "Awaiting rating"],
+  ["READY", "Ready to settle"],
+  ["SETTLED", "Settled"],
+];
+
+export default function AdminFinance({
+  rows = [],
+  busy,
+  loading,
+  refresh,
+  settle,
+  error,
+}) {
+  const [status, setStatus] = useState("ALL");
+  const [mode, setMode] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [selectedId, setSelectedId] = useState(null);
+
+  const selected = rows.find(r => r.id === selectedId);
+
+  const metrics = useMemo(() => metricData(rows), [rows]);
+
+  const visible = useMemo(
+    () =>
+      rows.filter(r => {
+        const text = [
+          ref(r.id),
+          r.service_name,
+          r.customer_name,
+          r.contractor_name,
+          r.reference,
+          r.gateway_payment_id,
+          r.gateway_order_id,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+
+        return (
+          matchesStatus(r, status) &&
+          (mode === "ALL" ||
+            (mode === "UNPAID"
+              ? !isRecorded(r)
+              : r.payment_mode === mode)) &&
+          text.includes(search.trim().toLowerCase())
+        );
+      }),
+    [rows, status, mode, search]
+  );
+
+  const currentPage = Math.min(
+    page,
+    Math.max(1, Math.ceil(visible.length / pageSize))
+  );
+
+  const pageRows = visible.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
+  const modes = [
+    ...new Set(rows.map(r => r.payment_mode).filter(Boolean)),
+  ];
+
+  return (
+    <div className="fin-workspace">
+      <div className="fin-banner">
+        <div>
+          <b>Payment and settlement overview</b>
+          <p>
+            Demo and Razorpay test transactions are recorded separately.
+            No live gateway or bank transfers are enabled.
+          </p>
+        </div>
+
+        <span className="fin-badge fin-warn">
+          Test / demo mode
+        </span>
+      </div>
+
+      <div className="fin-metrics">
+        {metrics.map(m => (
+          <article className="fin-metric" key={m.label}>
+            <div className="fin-metric-icon" aria-hidden="true">
+              {m.symbol}
+            </div>
+
+            <small>{m.label}</small>
+
+            <strong>
+              {loading || error ? "—" : amount(m.value)}
+            </strong>
+
+            <span>{loading || error ? " " : m.note}</span>
+          </article>
+        ))}
+      </div>
+
+      <section className="ad-panel">
+        <div className="ad-panel-title">
+          <div>
+            <h2>Payments &amp; settlements</h2>
+            <p className="fin-subtitle">
+              Track customer payment and provider settlement independently.
+            </p>
+          </div>
+
+          <button disabled={busy || loading} onClick={refresh}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+
+        <div className="fin-filterbar">
+          {filters.map(([key, label]) => (
+            <button
+              type="button"
+              aria-pressed={key === status}
+              className={
+                "fin-filter" + (key === status ? " selected" : "")
+              }
+              key={key}
+              onClick={() => {
+                setStatus(key);
+                setPage(1);
+              }}
+            >
+              {label}
+              <span>
+                {loading || error
+                  ? "—"
+                  : rows.filter(r => matchesStatus(r, key)).length}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="ad-toolbar">
+          <div className="ad-search">
+            <input
+              aria-label="Search payments"
+              placeholder="Search booking, customer or transaction…"
+              value={search}
+              onChange={e => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <select
+            aria-label="Payment mode"
+            value={mode}
+            onChange={e => {
+              setMode(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="ALL">All payment modes</option>
+            <option value="UNPAID">Not paid</option>
+
+            {modes.map(value => (
+              <option key={value} value={value}>
+                {modeLabel(value)}
+              </option>
+            ))}
+          </select>
+
+          <span className="ad-result-count">
+            {loading
+              ? "Loading…"
+              : error
+              ? "Unavailable"
+              : visible.length + " records"}
+          </span>
+        </div>
+
+        <div className="ad-table-wrap">
+          <table className="ad-table fin-table">
+            <thead>
+              <tr>
+                {[
+                  "Booking / service",
+                  "Customer / contractor",
+                  "Payment",
+                  "Commission",
+                  "Contractor amount",
+                  "Settlement",
+                  "Action",
+                ].map(label => (
+                  <th key={label}>{label}</th>
+                ))}
+              </tr>
+            </thead>
+
+            <tbody>
+              {!pageRows.length ? (
+                <tr>
+                  <td colSpan={7} className="ad-empty">
+                    {loading
+                      ? "Loading finance records…"
+                      : error
+                      ? "Finance records unavailable. Refresh to retry."
+                      : "No matching payment records."}
+                  </td>
+                </tr>
+              ) : (
+                pageRows.map(r => (
+                  <tr key={r.id}>
+                    <td>
+                      <b>{ref(r.id)}</b>
+                      <small>{r.service_name || "—"}</small>
+                    </td>
+
+                    <td>
+                      <b>{r.customer_name || "—"}</b>
+                      <small>
+                        {r.contractor_name || "Unassigned"}
+                      </small>
+                    </td>
+
+                    <td>
+                      <b>{amount(r.amount)}</b>
+                      <small>{modeLabel(r.payment_mode)}</small>
+                      <PaymentBadge row={r} />
+                    </td>
+
+                    <td>{amount(r.commission)}</td>
+
+                    <td>{amount(r.provider_amount)}</td>
+
+                    <td>
+                      <SettlementBadge row={r} />
+
+                      {ratingReady(r) && (
+                        <small>Rating {r.rating}/5</small>
+                      )}
+                    </td>
+
+                    <td>
+                      <div className="fin-table-actions">
+                        <button onClick={() => setSelectedId(r.id)}>
+                          View details
+                        </button>
+
+                        {matchesStatus(r, "READY") && (
+                          <button
+                            className="ad-primary"
+                            disabled={busy || loading}
+                            onClick={() => settle(r.id)}
+                          >
+                            Demo settle
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <AdminPagination
+          total={visible.length}
+          page={currentPage}
+          pageSize={pageSize}
+          setPage={setPage}
+          setPageSize={setPageSize}
+        />
+      </section>
+
+      {selected && (
+        <PaymentDetails
+          row={selected}
+          close={() => setSelectedId(null)}
+          settle={settle}
+          busy={busy}
+        />
+      )}
+    </div>
+  );
+}

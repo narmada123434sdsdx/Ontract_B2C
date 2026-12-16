@@ -1,7 +1,8 @@
-from django.db.models import Count
+from django.db.models import Count, Sum
 from django.db import connection
+from django.db.models import Q
 
-from ..models import Booking, Contractor, Customer, Service
+from ..models import Booking, Contractor, ContractorApplication, Customer, Service, Payment, ProviderSettlement
 
 
 def overview():
@@ -10,6 +11,9 @@ def overview():
         counts = dict(cursor.fetchall())
     return {
         "bookings": sum(counts.values()),
+        "pending_applications": ContractorApplication.objects.filter(status=ContractorApplication.Status.PENDING).count(),
+        "demo_payments": Payment.objects.filter(mode="DEMO").aggregate(total=Sum("amount"))["total"] or 0,
+        "demo_commission": ProviderSettlement.objects.filter(mode="DEMO").aggregate(total=Sum("commission"))["total"] or 0,
         "pending": counts.get("PENDING", 0),
         "confirmed": counts.get("CONFIRMED", 0),
         "completed": counts.get("COMPLETED", 0),
@@ -46,9 +50,21 @@ def list_contractors():
 
 
 def finance_bookings():
-    return Booking.objects.filter(payment__isnull=False).select_related(
-        "customer", "contractor__user", "payment", "settlement", "review"
-    ).order_by("-payment__created_at")
+    return (
+        Booking.objects.filter(
+            Q(payment__isnull=False)
+            | Q(status=Booking.Status.SERVICE_COMPLETED)
+        )
+        .select_related(
+            "customer",
+            "contractor__user",
+            "service",
+            "payment",
+            "settlement",
+            "review",
+        )
+        .order_by("-created_at")
+    )
 
 
 def booking_has_settlement(booking):

@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from ..models import Service
 from ..serializers import BookingSerializer, CategorySerializer
 from ..services import account_service, admin_service, booking_service, catalog_service
+from ..services.email_service import notify_successful_login
 from ..services.service_errors import RecordNotFound, WorkflowError
 from ..jwt_sessions import start_session
 from .request_helpers import portal_session, IsMarketplaceAdmin, body, service_error_response, user_data
@@ -24,7 +25,9 @@ def admin_sign_in(request):
     )
     if not user:
         return JsonResponse({"detail": "Invalid administrator credentials."}, status=403)
-    return start_session(request, user, {"user": user_data(user)})
+    response = start_session(request, user, {"user": user_data(user)})
+    notify_successful_login(user, "admin")
+    return response
 
 
 @ensure_csrf_cookie
@@ -259,20 +262,97 @@ def admin_assign(request, pk):
 @api_view(["GET"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_finance(request):
-    rows = admin_service.finance()
-    return Response([
-        {
-            "id": booking.id,
+
+    records = []
+
+    for booking in admin_service.finance():
+
+        payment = getattr(booking, "payment", None)
+        settlement = getattr(booking, "settlement", None)
+        review = getattr(booking, "review", None)
+
+        gateway_order = (
+            getattr(booking, "gateway_order", None)
+            if payment and payment.mode == "RAZORPAY_TEST"
+            else None
+        )
+
+        records.append({
+            "id": booking.pk,
+
+            "service_name": booking.service.name,
+
             "customer_name": str(booking.customer),
-            "contractor_name": str(booking.contractor),
-            "amount": booking.price,
-            "commission": booking.commission_amount,
-            "provider_amount": booking.provider_amount,
-            "reference": str(booking.payment.reference),
-            "rating": booking.review.rating if hasattr(booking, "review") else None,
-            "settlement_status": (
-                "DEMO_SETTLED" if admin_service.booking_has_settlement(booking) else "PENDING"
+
+            "contractor_name": (
+                str(booking.contractor)
+                if booking.contractor_id
+                else None
             ),
-        }
-        for booking in rows
-    ])
+
+            "booking_status": booking.status,
+
+            "amount": (
+                payment.amount if payment else booking.price
+            ),
+
+            "commission": booking.commission_amount,
+
+            "provider_amount": booking.provider_amount,
+
+            "settled_amount": (
+                settlement.amount if settlement else None
+            ),
+
+            "payment_mode": (
+                payment.mode if payment else None
+            ),
+
+            "payment_status": (
+                "RECORDED" if payment else "UNPAID"
+            ),
+
+            "reference": (
+                str(payment.reference) if payment else None
+            ),
+
+            "gateway_order_id": (
+                gateway_order.order_id
+                if gateway_order else None
+            ),
+
+            "gateway_payment_id": (
+                gateway_order.payment_id
+                if gateway_order else None
+            ),
+
+            "paid_at": (
+                payment.created_at.isoformat()
+                if payment else None
+            ),
+
+            "rating": (
+                review.rating if review else None
+            ),
+
+            "settlement_status": (
+                "DEMO_SETTLED"
+                if settlement and settlement.mode in (
+                    "DEMO",
+                    "RAZORPAY_TEST",
+                    "ONTRACT_SANDBOX",
+                )
+                else "SETTLED"
+                if settlement
+                else "PENDING"
+                if payment
+                else "NOT_READY"
+            ),
+
+            "settled_at": (
+                settlement.created_at.isoformat()
+                if settlement else None
+            ),
+        })
+
+    return Response(records)

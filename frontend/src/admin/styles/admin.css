@@ -87,3 +87,115 @@
 .admin-portal .ad-shell button,.admin-portal .ad-login button{min-height:44px}
 }
 @media(max-width:380px){.admin-portal .ad-content{padding:10px} .admin-portal .ad-metrics{grid-template-columns:1fr}}
+
+/* Admin workspace design system — scoped to the admin portal only. */
+.admin-portal{--ad-ink:#18332e;--ad-muted:#667b75;--ad-border:#e0e9e5;--ad-primary:#116857;--ad-bg:#f4f7f5}
+.admin-portal .ad-shell{color:var(--ad-ink);background:var(--ad-bg);align-items:flex-start}
+.admin-portal .ad-sidebar{position:sticky;top:0;height:100vh;width:246px;min-height:0;padding:24px 16px 18px;background:#103e35;display:flex;flex-direction:column;overflow-y:auto;scrollbar-width:thin}
+.admin-portal .ad-brand{display:flex;gap:12px;align-items:center;margin:0 5px 28px}
+.admin-portal .ad-brand-mark{display:grid;place-items:center;width:41px;height:41px;flex-shrink:0;border-radius:12px;background:#d7eebd;color:#123d32;font-weight:900;font-size:23px;letter-spacing:-2px}
+.admin-portal .ad-sidebar .ad-logo{font-size:26px;padding:0;letter-spacing:-1.3px}
+.admin-portal .ad-sidebar .ad-logo small{margin-top:5px;font-size:9px;letter-spacing:1.7px;color:#a0bdb4}
+.admin-portal .ad-nav-group{margin-bottom:20px}
+.admin-portal .ad-sidebar .ad-nav-label{padding:0 12px 7px;font-size:10px;letter-spacing:1.4px;color:#a0c4b8}
+.admin-portal .ad-sidebar button{position:relative;padding:10px 12px;min-height:42px;gap:12px;margin:3px 0;color:#d3e6df;font-size:14px;transition:background .15s}
+.admin-portal .ad-sidebar button svg{flex-shrink:0;color:#a9d0c2}
+.admin-portal .ad-sidebar button span{font-size:14px}
+.admin-portal .ad-sidebar button.active{color:#fff;background:#216850;box-shadow:inset 3px 0 #bde3a2}
+.admin-portal .ad-sidebar button.active svg{color:#d7eebd}
+.admin-portal .ad-sidebar button:hover{background:#225849}
+.admin-portal .ad-sidebar-bottom{margin-top:auto;border-top:1px solid #ffffff20;padding:10px 6px 0}
+.admin-portal .ad-sidebar-bottom small{font-size:10px;color:#a0bdb4;padding-left:6px}
+.admin-portal .ad-site{padding:10px 6px 15px;display:flex;justify-content:space-between}
+.admin-portal .ad-top{position:sticky;top:0;z-index:20;padding:14px 30px;min-height:69px;border-bottom:1px solid var(--ad-border)}
+.admin-portal .ad-top-brand b{font-size:14px}
+.admin-portal .ad-top-brand small,.admin-portal .ad-user-details small{font-size:11px;color:var(--ad-muted);margin-top:3px}
+.admin-portal .ad-account{gap:10px}
+.admin-portal .ad-avatar{width:37px;height:37px;display:grid;place-items:center;border-radius:50%;background:#e0ece2;color:#165846;font-size:16px;font-weight:800}
+.admin-portal .ad-user-details{padding-right:12px}
+.admin-portal .ad-user-details b{font-size:13px}
+.admin-portal .ad-content{padding:24px 30px 38px;max-width:1680px}
+.admin-portal .ad-heading{margin-bottom:19px}
+.admin-portal .ad-heading h1{font-size:29px;font-weight:770;letter-spacing:-.9px}
+.admin-portal .ad-heading p{font-size:13px;color:var(--ad-muted)}
+.admin-portal .ad-welcome{display:flex;align-items:center;justify-content:space-between;gap:20px;background:linear-gradient(115deg,#104b3d,#257960);border-radius:15px;color:#fff;margin-bottom:20px;padding:22px 25px;box-shadow:0 4px 15px #123e3514}
+.admin-portal .ad-eyebrow{font-size:10px;letter-spacing:1.6px;font-weight:700;color:#c7e5bc}
+.admin-portal .ad-welcome h2{font-size:25px;letter-spacing:-.6px;margin:6px 0;font-weight:750}
+.admin-portal .ad-welcome p{margin:0;color:#d8eee3;font-size:13px}
+.admin-portal .ad-welcome-actions{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.admin-portal .ad-welcome-actions>span{color:#d8eee3;font-size:12px;white-space:nowrap}
+.admin-portal .ad-shell .ad-welcome-actions button{display:flex;align-items:center;gap:7px;background:#ffffff16;color:#fff;border-color:#ffffff55;white-space:nowrap}
+.admin-portal .ad-primary-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.admin-portal .ad-shell .ad-metric{padding:16px!important;gap:5px;min-height:150px;border:1px solid var(--ad-border);border-radius:13px;box-shadow:0 2px 8px #123e3508;transition:box-shadow .12s,border-color .12s}
+.admin-portal .ad-shell .ad-metric:hover{border-color:#9bc4b4;box-shadow:0 5px 16px #123e3510}
+.admin-portal .ad-metric-top{display:flex;justify-content:space-between;align-items:center;width:100%;color:#78958b;margin-bottom:8px}
+.admin-portal .ad-metric-icon{width:37px;height:37px;padding:0;display:grid;place-items:center;background:#e9f4e8;color:var(--ad-primary);border-radius:10px}
+.admin-portal .ad-metric small{font-size:12px;color:var(--ad-muted);font-weight:600}
+.admin-portal .ad-metric strong{font-size:29px;line-height:1.2;color:var(--ad-ink);letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.admin-portal .ad-metric-hint{font-size:11px;color:var(--ad-muted);font-weight:400}
+.admin-portal .ad-dashboard-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:15px;margin-bottom:20px}
+.admin-portal .ad-insights{display:grid;gap:15px}
+.admin-portal .ad-panel{border-radius:13px;border-color:var(--ad-border);box-shadow:0 2px 8px #123e3505}
+.admin-portal .ad-panel-title{padding:17px 19px}
+.admin-portal .ad-panel-title h2{font-size:16px;color:var(--ad-ink);font-weight:740;letter-spacing:-.25px}
+.admin-portal .ad-panel-title p{font-size:12px;color:var(--ad-muted);margin:5px 0 0}
+.admin-portal .ad-count-pill{border:1px solid #dce7df;background:#f5f8f5;padding:5px 9px;font-size:11px;border-radius:20px;white-space:nowrap;color:#507568}
+.admin-portal .ad-stage-list{padding:0 19px 19px;display:grid;gap:5px}
+.admin-portal .ad-shell .ad-stage{display:grid;grid-template-columns:147px minmax(24px,1fr) 35px;gap:12px;align-items:center;padding:9px 0;border:0;background:transparent;color:var(--ad-ink);text-align:left;border-radius:5px;box-shadow:none}
+.admin-portal .ad-shell .ad-stage:hover{background:#f1f6f3}
+.admin-portal .ad-stage-label{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:550}
+.admin-portal .ad-stage-label i{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.admin-portal .ad-stage-track{height:7px;background:#edf3ef;border-radius:9px;overflow:hidden}
+.admin-portal .ad-stage-track i{display:block;height:100%;border-radius:9px}
+.admin-portal .ad-stage strong{text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+.admin-portal .ad-attention-icon,.admin-portal .ad-finance-mark{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:#fff5e0;color:#ac721b}
+.admin-portal .ad-finance-mark{background:#e8f2e8;color:#216850}
+.admin-portal .ad-shell .ad-attention-row{display:grid;grid-template-columns:minmax(0,1fr) 30px 15px;align-items:center;gap:8px;width:100%;border:0;border-top:1px solid #eef2ef;padding:11px 19px;border-radius:0;text-align:left;font-size:12px;font-weight:550}
+.admin-portal .ad-attention-row strong{color:var(--ad-ink);font-size:15px;text-align:right}
+.admin-portal .ad-shell .ad-attention-row:hover{background:#f6f9f7}
+.admin-portal .ad-finance-numbers{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 19px 12px}
+.admin-portal .ad-finance-numbers div{min-width:0}
+.admin-portal .ad-finance-numbers small{display:block;color:var(--ad-muted);font-size:11px}
+.admin-portal .ad-finance-numbers strong{display:block;font-size:22px;letter-spacing:-.5px;overflow-wrap:anywhere}
+.admin-portal .ad-shell .ad-finance-link{display:flex;align-items:center;gap:7px;border:0;background:none;padding:1px 19px 15px;font-size:12px;color:var(--ad-primary)}
+.admin-portal .ad-table th{color:#61786f;background:#f2f6f3;white-space:nowrap}
+.admin-portal .ad-table td,.admin-portal .ad-table th{padding:12px 14px}
+.admin-portal .ad-table td small{overflow-wrap:anywhere}
+.admin-portal .ad-table tbody tr:hover{background:#fbfdfb}
+.admin-portal .ad-table tr:last-child td{border-bottom:0}
+.admin-portal .ad-table td select{display:block;width:100%;min-width:115px;margin-top:5px;font-size:12px}
+.admin-portal .ad-status{white-space:nowrap;text-transform:none;letter-spacing:0;font-size:11px;font-weight:650;border-radius:6px}
+.admin-portal .ad-status.inactive,.admin-portal .ad-status.draft{background:#edf0f0;color:#677671}
+.admin-portal .ad-status.confirmed,.admin-portal .ad-status.paid{background:#e6eefb;color:#395f97}
+.admin-portal .ad-status.assigned{background:#eee9fb;color:#665299}
+.admin-portal .ad-status.in_progress{background:#e1f3f2;color:#397c76}
+.admin-portal .ad-status.service_completed{background:#fff0d2;color:#986415}
+.admin-portal .ad-toolbar{padding:15px 19px;gap:11px;border-bottom:1px solid var(--ad-border)}
+.admin-portal .ad-search{flex:1;min-width:190px;max-width:360px}
+.admin-portal .ad-search input{width:100%}
+.admin-portal .ad-result-count{color:var(--ad-muted);font-size:12px;margin-left:auto;white-space:nowrap}
+.admin-portal .ad-toolbar button{display:flex;align-items:center;gap:7px}
+.admin-portal .ad-pagination{border-top:1px solid var(--ad-border);padding:12px 19px;display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--ad-muted);font-size:12px}
+.admin-portal .ad-pagination>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.admin-portal .ad-pagination label{display:flex;align-items:center;gap:6px}
+.admin-portal .ad-pagination select{padding:6px!important}
+.admin-portal .ad-pagination button:disabled{cursor:not-allowed;opacity:.45}
+.admin-portal .ad-feedback{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}
+.admin-portal .ad-feedback button{padding:4px 8px!important}
+.admin-portal .ad-application-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:0 19px 15px}
+.admin-portal .ad-shell .ad-application-summary button{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:12px;font-size:12px}
+.admin-portal .ad-application-summary button strong{font-size:21px}
+.admin-portal .ad-shell .ad-application-summary button.selected{background:#edf6ed;border-color:#9bc5b5;box-shadow:inset 0 -2px #216850}
+.admin-portal .ad-edit{padding:25px;border-radius:15px;box-shadow:0 22px 55px #102f2945}
+.admin-portal .ad-edit h2{margin:0}
+.admin-portal .ad-edit form{margin-bottom:0}
+.admin-portal button:focus-visible,.admin-portal input:focus-visible,.admin-portal select:focus-visible,.admin-portal textarea:focus-visible,.admin-portal a:focus-visible{outline:2px solid #3c8a75;outline-offset:3px}
+.admin-portal .ad-login{background:linear-gradient(145deg,#e0efe1,#f4f7f5 58%);}
+.admin-portal .ad-login-card{border:1px solid #e0e9e5}
+.admin-portal .ad-login-note{font-size:12px;line-height:1.5;margin-bottom:14px!important}
+@media(max-width:1100px){.admin-portal .ad-sidebar{width:216px}.admin-portal .ad-content{padding:20px}.admin-portal .ad-top{padding:13px 20px}.admin-portal .ad-dashboard-grid{grid-template-columns:1fr}.admin-portal .ad-insights{grid-template-columns:1fr 1fr}.admin-portal .ad-primary-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  .admin-portal .ad-shell{display:block}.admin-portal .ad-sidebar{position:static;height:auto;width:auto;display:block;padding:16px}.admin-portal .ad-brand{margin:0 0 12px}.admin-portal .ad-sidebar nav{display:flex;flex-wrap:wrap;gap:7px}.admin-portal .ad-nav-group{display:contents}.admin-portal .ad-sidebar .ad-nav-label{display:none}.admin-portal .ad-sidebar button{width:auto;min-height:38px;padding:8px;gap:5px}.admin-portal .ad-sidebar button span{font-size:12px}.admin-portal .ad-sidebar button svg{width:15px;height:15px}.admin-portal .ad-sidebar-bottom{padding-top:3px;margin-top:11px}.admin-portal .ad-sidebar-bottom small{display:none}.admin-portal .ad-site{padding:8px}
+  .admin-portal .ad-content{padding:15px}.admin-portal .ad-top{position:static;padding:11px 15px;min-height:60px}.admin-portal .ad-user-details{display:none}.admin-portal .ad-welcome{padding:18px;flex-wrap:wrap}.admin-portal .ad-welcome-actions{align-items:flex-start}.admin-portal .ad-welcome h2{font-size:22px}.admin-portal .ad-insights{grid-template-columns:1fr}.admin-portal .ad-pagination{flex-wrap:wrap}.admin-portal .ad-application-summary{grid-template-columns:repeat(2,1fr)}.admin-portal .ad-stage{grid-template-columns:128px minmax(20px,1fr) 28px!important;gap:7px!important}.admin-portal .ad-stage-label{font-size:11px}.admin-portal .ad-result-count{margin-left:0}.admin-portal .ad-search{max-width:100%}
+}
+@media(max-width:380px){.admin-portal .ad-primary-metrics{grid-template-columns:1fr 1fr}.admin-portal .ad-metric-hint{font-size:10px}.admin-portal .ad-shell .ad-metric{padding:12px!important}.admin-portal .ad-top-brand small{font-size:10px}}
