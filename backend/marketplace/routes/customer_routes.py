@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from ..serializers import BookingSerializer, CategorySerializer, ServiceSerializer
 from ..services import customer_service
+from ..services.email_service import notify_successful_login
 from ..services.service_errors import RecordNotFound, WorkflowError
 from ..jwt_sessions import end_session, refresh_session, start_session
 from .request_helpers import portal_session, IsCustomer, body, service_error_response, user_data
@@ -43,7 +44,9 @@ def sign_in(request):
     )
     if user is None:
         return JsonResponse({"detail": "Invalid email or password."}, status=401)
-    return start_session(request, user, {"user": user_data(user)})
+    response = start_session(request, user, {"user": user_data(user)})
+    notify_successful_login(user, "customer")
+    return response
 
 
 @require_POST

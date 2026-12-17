@@ -181,6 +181,7 @@ class MarketplaceTests(TestCase):
         }).status_code, 200)
         applications = self.client.get("/api/admin/contractor-applications/")
         self.assertEqual(applications.status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/overview/").json()["pending_applications"], 1)
         application_id = applications.json()[0]["id"]
         approved = self.post(
             f"/api/admin/contractor-applications/{application_id}/review/",
@@ -188,6 +189,7 @@ class MarketplaceTests(TestCase):
         )
         self.assertEqual(approved.status_code, 200, approved.content)
         self.assertEqual(approved.json()["status"], ContractorApplication.Status.APPROVED)
+        self.assertEqual(self.client.get("/api/admin/overview/").json()["pending_applications"], 0)
         applicant.refresh_from_db()
         self.assertTrue(applicant.is_active)
         contractor = Contractor.objects.get(user=applicant)
@@ -307,6 +309,9 @@ class MarketplaceTests(TestCase):
         self.assertEqual(ProviderSettlement.objects.get(booking=b).amount,400)
         self.assertEqual(ProviderSettlement.objects.get(booking=b).commission,100)
         self.assertEqual(Review.objects.get(booking=b).rating,5)
+        stats = self.client.get("/api/admin/overview/").json()
+        self.assertEqual(float(stats["demo_payments"]), 500.0)
+        self.assertEqual(float(stats["demo_commission"]), 100.0)
         self.assertEqual(buyer.get("/api/contractor/jobs/").status_code,403)
 
 
@@ -345,3 +350,51 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.client.cookies[REFRESH_COOKIE]["max-age"], 0)
         self.assertEqual(replay.get("/api/bookings/").status_code, 401)
         self.assertEqual(self.post("/api/refresh/", {}, replay).status_code, 401)
+
+    @override_settings(LOGIN_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", DEFAULT_FROM_EMAIL="notifications@example.com")
+    def test_login_notification_for_each_portal(self):
+        from django.core import mail
+        from .models import Contractor
+        User = get_user_model()
+        password = "Strong!MailPass4589"
+        admin = User.objects.create_superuser(username="mailadmin", email="admin@example.com", password=password)
+        customer = User.objects.create_user(username="customer-mail@example.com", email="customer-mail@example.com", password=password)
+        Customer.objects.create(user=customer, full_name="Mail Customer", email=customer.email)
+        worker = User.objects.create_user(username="worker-mail@example.com", email="worker-mail@example.com", password=password)
+        Contractor.objects.create(user=worker, category=self.service.category, phone="9876543210")
+
+        for path, credentials, recipient, role in (
+            ("/api/admin/login/", {"username": admin.username}, admin.email, "Administrator"),
+            ("/api/login/", {"email": customer.email}, customer.email, "Customer"),
+            ("/api/contractor/login/", {"email": worker.email}, worker.email, "Contractor"),
+        ):
+            client = Client(enforce_csrf_checks=True)
+            client.get("/api/session/")
+            mail.outbox.clear()
+            with self.captureOnCommitCallbacks(execute=True):
+                failed = self.post(path, {**credentials, "password": "incorrect"}, client)
+            self.assertIn(failed.status_code, (401, 403))
+            self.assertEqual(len(mail.outbox), 0)
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.post(path, {**credentials, "password": password}, client)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(len(mail.outbox), 1)
+            message = mail.outbox[0]
+            self.assertEqual(message.to, [recipient])
+            self.assertIn(role, message.subject)
+            self.assertNotIn(password, message.body)
+            self.assertIn("Date and time:", message.body)
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(self.post("/api/refresh/", {}, client).status_code, 200)
+            self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(LOGIN_EMAIL_ENABLED=True)
+    def test_mail_failure_preserves_login(self):
+        from unittest.mock import patch
+        admin = get_user_model().objects.create_superuser(username="mail-failure", email="admin@example.com", password="Strong!Admin4589")
+        with patch("marketplace.services.email_service.send_mail", side_effect=OSError("SMTP unavailable")):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.post("/api/admin/login/", {"username":admin.username, "password":"Strong!Admin4589"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(ACCESS_COOKIE, response.cookies)
+        self.assertEqual(self.client.get("/api/admin/overview/").status_code, 200)

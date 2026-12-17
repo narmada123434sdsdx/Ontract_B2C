@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from ..serializers import BookingSerializer
 from ..services import account_service, catalog_service, contractor_service
+from ..services.email_service import notify_successful_login
 from ..services.service_errors import RecordNotFound, WorkflowError
 from ..jwt_sessions import start_session
 from .request_helpers import portal_session, IsContractor, body, service_error_response, user_data
@@ -59,7 +60,9 @@ def contractor_login(request):
     )
     if user is None:
         return JsonResponse({"detail": "Invalid contractor credentials."}, status=403)
-    return start_session(request, user, {"user": user_data(user)})
+    response = start_session(request, user, {"user": user_data(user)})
+    notify_successful_login(user, "contractor")
+    return response
 
 
 @api_view(["GET"])

@@ -1,0 +1,52 @@
+.admin-portal .abd-dialog {
+    box-sizing:border-box; position:fixed; inset:0 0 0 auto; margin:0;
+    width:min(780px,100vw); max-width:100vw; height:100dvh; max-height:100dvh;
+    padding:0; border:0; border-radius:16px 0 0 16px; color:#163c33;
+    background:#f1f5f2; box-shadow:-10px 0 44px #092f2a30;
+    overflow:hidden; font:inherit;
+}
+.admin-portal .abd-dialog[open] {display:flex;flex-direction:column;}
+.admin-portal .abd-dialog::backdrop {background:#082e28a1;}
+.admin-portal .abd-dialog *, .admin-portal .abd-dialog *::before {box-sizing:border-box;}
+.admin-portal .abd-header {display:flex;justify-content:space-between;align-items:flex-start;gap:16px;background:white;padding:22px 28px;border-bottom:1px solid #dce6df;}
+.admin-portal .abd-header h2 {font-size:25px;margin:4px 0 10px;color:#073d32;line-height:1.2;overflow-wrap:anywhere;}
+.admin-portal .abd-reference {font-size:12px;font-weight:700;color:#56796d;margin:0;}
+.admin-portal .ad-shell .abd-close {font-size:25px;line-height:1;min-width:42px;min-height:42px;padding:5px!important;}
+.admin-portal .abd-body {min-height:0;overflow:auto;overscroll-behavior:contain;flex:1;padding:22px 28px;display:flex;flex-direction:column;gap:15px;}
+.admin-portal .abd-meta {display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:1px;background:#dce7df;border:1px solid #dce7df;border-radius:12px;overflow:hidden;flex-shrink:0;}
+.admin-portal .abd-meta>div {padding:14px 16px;background:white;display:grid;gap:5px;min-width:0;}
+.admin-portal .abd-meta span,.admin-portal .abd-card dt {font-size:12px;color:#5a746a;}
+.admin-portal .abd-meta strong {font-size:15px;overflow-wrap:anywhere;}
+.admin-portal .abd-card,.admin-portal .abd-progress {padding:17px 19px;background:#fff;border:1px solid #dce7df;border-radius:12px;min-width:0;flex-shrink:0;}
+.admin-portal .abd-card h3,.admin-portal .abd-progress h3 {font-size:15px;margin:0 0 14px;color:#123e34;}
+.admin-portal .abd-progress p {font-size:13px;margin:12px 0 0;color:#48655b;line-height:1.5;}
+.admin-portal .abd-stages {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;list-style:none;padding:0;margin:0;}
+.admin-portal .abd-stages li {display:grid;justify-items:center;text-align:center;align-content:start;gap:6px;color:#61786e;font-size:10px;}
+.admin-portal .abd-stages li span {display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#edf2ef;font-weight:700;}
+.admin-portal .abd-stages .done span {background:#dcefe3;color:#086450;}
+.admin-portal .abd-stages .current span {background:#096451;color:white;}
+.admin-portal .abd-stages .current b {color:#095b48;}
+.admin-portal .abd-grid {display:grid;grid-template-columns:1fr 1fr;gap:15px;flex-shrink:0;}
+.admin-portal .abd-card dl {margin:0;display:grid;gap:12px;}
+.admin-portal .abd-card dl div {min-width:0;}
+.admin-portal .abd-card dt {margin:0 0 3px;}
+.admin-portal .abd-card dd {font-size:13px;font-weight:550;margin:0;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5;}
+.admin-portal .abd-finance dl {grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;}
+.admin-portal .abd-section-heading {display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;}
+.admin-portal .abd-section-heading span {font-size:11px;color:#607b70;}
+.admin-portal .abd-timeline {margin:0;padding:0;list-style:none;}
+.admin-portal .abd-timeline li {display:flex;gap:14px;position:relative;padding:0 0 20px;}
+.admin-portal .abd-timeline li:not(:last-child)::after {content:"";position:absolute;left:5px;top:14px;bottom:0;width:2px;background:#dce8e1;}
+.admin-portal .abd-event-dot {width:12px;height:12px;border:3px solid #a5d2bd;background:#056756;border-radius:50%;margin-top:4px;flex-shrink:0;}
+.admin-portal .abd-timeline li strong {font-size:13px;}
+.admin-portal .abd-timeline li time,.admin-portal .abd-timeline li p {display:block;font-size:12px;color:#58736a;margin:4px 0 0;}
+.admin-portal .abd-history-note,.admin-portal .abd-info {font-size:12px;color:#58736a;line-height:1.6;margin:0;}
+.admin-portal .abd-error,.admin-portal .abd-cancelled {background:#fff1dc;color:#815324;border-radius:8px;padding:12px;font-size:13px;display:flex;align-items:center;gap:12px;}
+.admin-portal .abd-footer {border-top:1px solid #dce7df;background:white;padding:15px 28px;display:flex;justify-content:space-between;gap:10px;}
+@media(max-width:600px){
+    .admin-portal .abd-dialog{border-radius:0;}
+    .admin-portal .abd-body,.admin-portal .abd-header,.admin-portal .abd-footer{padding:16px;}
+    .admin-portal .abd-meta,.admin-portal .abd-grid{grid-template-columns:1fr;}
+    .admin-portal .abd-finance dl,.admin-portal .abd-stages{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .admin-portal .abd-stages{gap:12px;}
+}

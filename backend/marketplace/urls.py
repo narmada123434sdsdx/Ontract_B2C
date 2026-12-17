@@ -16,6 +16,8 @@ urlpatterns = [
 urlpatterns += [
     path("admin/session/", admin_routes.admin_session),
     path("admin/login/", admin_routes.admin_sign_in),
+    path("admin/refresh/", customer_routes.refresh),
+    path("admin/logout/", customer_routes.sign_out),
     path("admin/admins/", admin_routes.admin_admins),
     path("admin/overview/", admin_routes.admin_overview),
     path("admin/bookings/", admin_routes.admin_bookings),
@@ -37,8 +39,12 @@ urlpatterns += [
     path("contractor/session/", contractor_routes.contractor_session),
     path("contractor/register/", contractor_routes.contractor_register),
     path("contractor/login/", contractor_routes.contractor_login),
+    path("contractor/refresh/", customer_routes.refresh),
+    path("contractor/logout/", customer_routes.sign_out),
     path("contractor/jobs/", contractor_routes.contractor_jobs),
     path("contractor/jobs/<int:pk>/action/", contractor_routes.contractor_action),
     path("bookings/<int:pk>/pay-demo/", payment_routes.demo_payment),
     path("bookings/<int:pk>/review/", payment_routes.review_booking),
 ]
+
+

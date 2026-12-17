@@ -1,0 +1,38 @@
+.admin-portal .ad-bookings-table{min-width:860px}
+.admin-portal .ad-bookings-table td{vertical-align:top;padding-top:15px;padding-bottom:15px}
+.admin-portal .ad-bookings-table td:nth-child(5){min-width:135px}
+.admin-portal .ad-bookings-table td:last-child{min-width:165px;max-width:220px}
+.admin-portal .ad-bookings-table .ad-status{white-space:normal;line-height:1.4}
+.admin-portal .ad-bookings-table .admin-needed{background:#fff2db;color:#875215}
+.admin-portal .ad-bookings-table .ad-owner-label{font-weight:600;font-size:11px}
+.admin-portal .ad-booking-action{display:grid;gap:7px;justify-items:stretch}
+.admin-portal .ad-shell .ad-booking-action button{font-size:12px;padding:7px 10px!important;min-height:34px}
+.admin-portal .ad-booking-action select{margin-top:0!important}
+.admin-portal .ad-assignment-label,.admin-portal .ad-action-note{font-size:12px;color:#55736a;line-height:1.4}
+.admin-portal .ad-booking-action small{margin:0!important;font-size:10px!important}
+.admin-portal .ad-match-warning{font-size:12px;line-height:1.45;color:#9a631e;background:#fff4e1;border-radius:7px;padding:7px 9px;margin:0}
+.admin-portal .ad-shell .ad-cancel-link,.admin-portal .ad-shell .ad-detail-link{border:0!important;background:transparent!important;padding:4px 0!important;text-align:left;min-height:0!important;box-shadow:none!important}
+.admin-portal .ad-shell .ad-cancel-link{color:#a54842;font-size:11px}
+.admin-portal .ad-shell .ad-detail-link{color:#076553;font-size:11px;margin-top:5px}
+.admin-portal .ad-booking-expanded>td{background:#f6faf7;padding:14px!important}
+.admin-portal .ad-booking-detail{border:1px solid #dce8e1;border-radius:12px;background:white;padding:17px}
+.admin-portal .ad-detail-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.admin-portal .ad-detail-heading h3{font-size:16px;margin:0 0 4px}
+.admin-portal .ad-detail-heading p{font-size:12px;color:#58786e;margin:0}
+.admin-portal .ad-booking-steps{display:grid;grid-template-columns:repeat(7,minmax(75px,1fr));gap:5px;list-style:none;padding:16px 0;margin:13px 0;border-top:1px solid #e3eae5;border-bottom:1px solid #e3eae5}
+.admin-portal .ad-booking-steps li{display:grid;gap:6px;justify-items:center;align-content:start;text-align:center;color:#71847d;font-size:10px}
+.admin-portal .ad-booking-steps li span{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#eff3ef;font-weight:700}
+.admin-portal .ad-booking-steps li.done span{background:#dff3e5;color:#085c49}
+.admin-portal .ad-booking-steps li.current span{background:#086552;color:white}
+.admin-portal .ad-booking-steps li.current b{color:#086552}
+.admin-portal .ad-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin-top:12px}
+.admin-portal .ad-detail-grid section{border:1px solid #e1eae3;border-radius:9px;padding:13px;min-width:0}
+.admin-portal .ad-detail-grid h4{font-size:13px;margin:0 0 10px}
+.admin-portal .ad-detail-grid dl{display:grid;grid-template-columns:1fr;gap:3px;margin:0;font-size:12px}
+.admin-portal .ad-detail-grid dt{color:#668077;font-size:10px;font-weight:600;margin-top:7px}
+.admin-portal .ad-detail-grid dd{margin:0;color:#173c34;overflow-wrap:anywhere;white-space:pre-wrap}
+.admin-portal .ad-booking-queue{display:flex;align-items:center;gap:7px;overflow-x:auto;padding:13px 18px;border-bottom:1px solid #e3eae5}
+.admin-portal .ad-shell .ad-queue-chip{display:flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap}
+.admin-portal .ad-queue-chip strong{font-size:11px;min-width:18px;border-radius:20px;background:#eef4ef;padding:2px 6px}
+.admin-portal .ad-shell .ad-queue-chip.active{border-color:#086552;background:#e0f0e6;color:#085c49}
+@media(max-width:760px){.admin-portal .ad-detail-grid{grid-template-columns:1fr}.admin-portal .ad-booking-steps{grid-template-columns:repeat(4,minmax(65px,1fr))}}
