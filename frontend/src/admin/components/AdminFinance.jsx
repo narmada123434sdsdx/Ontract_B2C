@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AdminPagination from "./AdminPagination";
 import "../styles/admin-finance.css";
+import { canDownloadAdminReceipt, downloadAdminReceipt } from "./adminReceipt";
 
-const ref = id => "ON-" + String(id).padStart(5, "0");
+const ref = row => row.booking_reference || "ON-" + String(row.id).padStart(5, "0");
+
+const orderRef = row => row.order_reference ||
+  (row.order_id != null ? "ORD-" + String(row.order_id).padStart(5, "0") : null);
 
 const isRecorded = r =>
   r.payment_status === "RECORDED" ||
@@ -158,6 +162,8 @@ function SettlementBadge({ row }) {
 }
 
 function PaymentDetails({ row, close, settle, busy }) {
+  const [receiptError, setReceiptError] = useState("");
+
   useEffect(() => {
     function handler(event) {
       if (event.key === "Escape" && !busy) close();
@@ -169,7 +175,8 @@ function PaymentDetails({ row, close, settle, busy }) {
   }, [close, busy]);
 
   const details = [
-    ["Booking", ref(row.id)],
+    ["Booking", ref(row)],
+    ["Order ID", orderRef(row)],
     ["Service", row.service_name],
     ["Customer", row.customer_name],
     ["Contractor", row.contractor_name],
@@ -199,12 +206,12 @@ function PaymentDetails({ row, close, settle, busy }) {
         className="fin-details"
         role="dialog"
         aria-modal="true"
-        aria-label={"Payment details " + ref(row.id)}
+        aria-label={"Payment details " + ref(row)}
       >
         <div className="fin-detail-header">
           <div>
             <small>Payment details</small>
-            <h2>{ref(row.id)}</h2>
+            <h2>{ref(row)}</h2>
           </div>
 
           <button
@@ -257,6 +264,26 @@ function PaymentDetails({ row, close, settle, busy }) {
         <div className="fin-detail-footer">
           <SettlementBadge row={row} />
 
+          {canDownloadAdminReceipt(row) && (
+            <button
+              type="button"
+              className="ad-primary"
+              disabled={busy}
+              onClick={() => {
+                setReceiptError("");
+                try {
+                  downloadAdminReceipt(row);
+                } catch (error) {
+                  setReceiptError(
+                    error.message || "Receipt download failed."
+                  );
+                }
+              }}
+            >
+              Download Receipt (PDF)
+            </button>
+          )}
+
           {canSettle && (
             <button
               type="button"
@@ -273,6 +300,12 @@ function PaymentDetails({ row, close, settle, busy }) {
               <small>Live payout integration is not configured.</small>
             )}
         </div>
+
+        {receiptError && (
+          <p role="alert" style={{ color: "#9b2c2c" }}>
+            {receiptError}
+          </p>
+        )}
       </section>
     </div>
   );
@@ -309,7 +342,8 @@ export default function AdminFinance({
     () =>
       rows.filter(r => {
         const text = [
-          ref(r.id),
+          ref(r),
+          orderRef(r),
           r.service_name,
           r.customer_name,
           r.contractor_name,
@@ -423,7 +457,7 @@ export default function AdminFinance({
           <div className="ad-search">
             <input
               aria-label="Search payments"
-              placeholder="Search booking, customer or transaction…"
+              placeholder="Search order, booking, customer or transaction…"
               value={search}
               onChange={e => {
                 setSearch(e.target.value);
@@ -492,7 +526,8 @@ export default function AdminFinance({
                 pageRows.map(r => (
                   <tr key={r.id}>
                     <td>
-                      <b>{ref(r.id)}</b>
+                      <b>{ref(r)}</b>
+                      {orderRef(r) && <small>{orderRef(r)}</small>}
                       <small>{r.service_name || "—"}</small>
                     </td>
 

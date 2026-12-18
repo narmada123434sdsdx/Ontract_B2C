@@ -1,5 +1,5 @@
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.http import Http404, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie, csrf_protect
 from django.views.decorators.http import require_POST
@@ -7,9 +7,10 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
-from ..models import Service
+from ..models import Service, Contractor
 from ..serializers import BookingSerializer, CategorySerializer
 from ..services import account_service, admin_service, booking_service, catalog_service
+from ..services.contractor_categories import category_payload, CategorySelectionSerializer
 from ..services.email_service import notify_successful_login
 from ..services.service_errors import RecordNotFound, WorkflowError
 from ..jwt_sessions import start_session
@@ -190,8 +191,7 @@ def contractor_data(contractor):
         "name": str(contractor),
         "email": contractor.user.email,
         "phone": contractor.phone,
-        "category_id": contractor.category_id,
-        "category_name": contractor.category.name,
+        **category_payload(contractor),
         "active": contractor.user.is_active,
     }
 
@@ -202,8 +202,7 @@ def contractor_application_data(application):
         "name": application.user.first_name or application.user.username,
         "email": application.user.email,
         "phone": application.phone,
-        "category_id": application.category_id,
-        "category_name": application.category.name,
+        **category_payload(application),
         "status": application.status,
         "created_at": application.created_at.isoformat(),
     }
@@ -244,6 +243,28 @@ def admin_contractors(request):
 
 @api_view(["POST"])
 @permission_classes([IsMarketplaceAdmin])
+def admin_contractor_categories(request, pk):
+    serializer = CategorySelectionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    categories = serializer.validated_data["category_ids"]
+    with transaction.atomic():
+        contractor = Contractor.objects.select_for_update().filter(pk=pk).first()
+        if contractor is None:
+            raise Http404
+        # The primary category must remain among the selected categories.
+        # Preserve it if possible; otherwise choose the first selected one.
+        if contractor.category_id not in {c.pk for c in categories}:
+            contractor.category = categories[0]
+            contractor.save(update_fields=["category"])
+        contractor.categories.set(categories)
+        result = contractor_data(contractor)
+    # Applications remain historical records of what applicants requested.
+    # Existing assignments, payments and reviews are not changed.
+    return Response(result)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
 def admin_assign(request, pk):
     class AssignmentSerializer(serializers.Serializer):
         contractor_id = serializers.IntegerField(min_value=1, required=False)
@@ -279,6 +300,9 @@ def admin_finance(request):
 
         records.append({
             "id": booking.pk,
+            "booking_reference": booking.booking_reference,
+            "order_id": booking.order_id,
+            "order_reference": booking.order_reference,
 
             "service_name": booking.service.name,
 
