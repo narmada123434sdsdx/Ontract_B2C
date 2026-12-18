@@ -1,234 +1,1260 @@
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import { useDispatch, useSelector } from "react-redux";
+
+import { actions } from "./redux/customerSlice";
+import api from "./customerApi";
+
 import MyBookings from "./pages/MyBookings";
 import CartPage from "./pages/CartPage";
-import ServiceSlotPicker, {dateInIndia} from "./pages/ServiceSlotPicker";
+import ServiceSlotPicker, { dateInIndia } from "./pages/ServiceSlotPicker";
 import BrowseServices from "./pages/BrowseServices";
-import "./styles/customer.css";
-import React, {useEffect, useState, useRef} from "react";
-import {useDispatch, useSelector} from "react-redux";
-import {actions} from "./redux/customerSlice";
-import api from "./customerApi";
+
 import CustomerFooter from "./components/CustomerFooter";
 import CustomerNavbar from "./components/CustomerNavbar";
-const rupees = (v) => "₹" + Number(v).toLocaleString("en-IN");
-const dateToday = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
-// Keep customer navigation in the URL so refresh and browser Back work.
-const pageFromUrl = () => {
-    const path = window.location.pathname.replace(/\/+$/, "");
-    if (path === "/my-bookings") return "bookings";
-    if (path === "/cart") return "cart";
-    return "home";
-};
+
+import "./styles/customer.css";
+import "./styles/homepage.css";
+
+// =========================================================
+// CUSTOMER PORTAL CONFIGURATION
+// =========================================================
+
+const rupees = (value) => "₹" + Number(value).toLocaleString("en-IN");
+
 const CART_STORAGE = "ontract-customer-cart-v1";
 const CHECKOUT_STORAGE = "ontract-customer-checkout-v1";
+const MAX_CART_ITEMS = 10;
+
+// =========================================================
+// NAVIGATION HELPERS
+// =========================================================
+
+function pageFromUrl() {
+  const path = window.location.pathname.replace(/\/+$/, "");
+
+  if (path === "/my-bookings") return "bookings";
+  if (path === "/cart") return "cart";
+
+  return "home";
+}
+
+// =========================================================
+// CART STORAGE HELPERS
+// =========================================================
+
 function readCart() {
-    try {
-        const ids = JSON.parse(sessionStorage.getItem(CART_STORAGE) || "[]");
-        return Array.isArray(ids)
-            ? [...new Set(ids.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0,10)
-            : [];
-    } catch { return []; }
+  try {
+    const ids = JSON.parse(sessionStorage.getItem(CART_STORAGE) || "[]");
+
+    return Array.isArray(ids)
+      ? [
+          ...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0)),
+        ].slice(0, MAX_CART_ITEMS)
+      : [];
+  } catch {
+    return [];
+  }
 }
+
 function readCheckout() {
-    try { return JSON.parse(sessionStorage.getItem(CHECKOUT_STORAGE) || "null"); }
-    catch { return null; }
+  try {
+    return JSON.parse(sessionStorage.getItem(CHECKOUT_STORAGE) || "null");
+  } catch {
+    return null;
+  }
 }
+
 function saveSessionValue(key, value) {
-    try {
-        if (value === null) sessionStorage.removeItem(key);
-        else sessionStorage.setItem(key, JSON.stringify(value));
-    } catch { /* Browsing without storage still works. */ }
+  try {
+    if (value === null) {
+      sessionStorage.removeItem(key);
+    } else {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    // Browsing without session storage still works.
+  }
 }
+
+// =========================================================
+// CUSTOMER PORTAL
+// =========================================================
 
 export default function CustomerPortal() {
-    const dispatch = useDispatch();
-    const user = useSelector(state => state.customer.user);
-    const setUser = value => dispatch(actions.setUser(value));
-    const categories = useSelector(state => state.customer.categories);
-    const setCategories = value => dispatch(actions.setCategories(value));
-    const services = useSelector(state => state.customer.services);
-    const setServices = value => dispatch(actions.setServices(value));
-    const [category, setCategory] = useState(0), [search, setSearch] = useState("");
-    const [page, setCurrentPage] = useState(pageFromUrl);
-    const [bookingListState, setBookingListState] = useState("loading");
-    function setPage(nextPage) {
-        const path = nextPage === "bookings" ? "/my-bookings" : nextPage === "cart" ? "/cart" : "/";
-        if (window.location.pathname !== path)
-            window.history.pushState(null, "", path);
-        if (page !== nextPage && nextPage === "bookings")
-            setBookingListState("loading");
+  const dispatch = useDispatch();
+
+  // =======================================================
+  // REDUX STATE
+  // =======================================================
+
+  const user = useSelector((state) => state.customer.user);
+
+  const categories = useSelector((state) => state.customer.categories);
+
+  const services = useSelector((state) => state.customer.services);
+
+  const banners = useSelector((state) => state.customer.banners);
+
+  const bookings = useSelector((state) => state.customer.bookings);
+
+  const setUser = useCallback(
+    (value) => dispatch(actions.setUser(value)),
+    [dispatch],
+  );
+
+  const setBookings = useCallback(
+    (value) => dispatch(actions.setBookings(value)),
+    [dispatch],
+  );
+
+  // =======================================================
+  // CUSTOMER UI STATE
+  // =======================================================
+
+  const [category, setCategory] = useState(0);
+  const [search, setSearch] = useState("");
+
+  const [page, setCurrentPage] = useState(pageFromUrl);
+
+  const [selected, setSelected] = useState(null);
+  const [auth, setAuth] = useState(null);
+
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const [sessionLoading, setSessionLoading] = useState(true);
+
+  const [catalogError, setCatalogError] = useState("");
+
+  const [bookingListState, setBookingListState] = useState("loading");
+
+  // =======================================================
+  // SERVICE SLOT STATE
+  // =======================================================
+
+  const [singleSlot, setSingleSlot] = useState({
+    date: dateInIndia(),
+    time: "",
+  });
+
+  // =======================================================
+  // CART STATE
+  // =======================================================
+
+  const [cartIds, setCartIds] = useState(readCart);
+
+  const checkoutRef = useRef(readCheckout());
+  const checkoutLock = useRef(false);
+
+  const bookingRequestId = useRef(0);
+  const catalogRequestId = useRef(0);
+
+  const pendingBookings = useRef(false);
+  const dialogRef = useRef(null);
+
+  const cartItems = useMemo(
+    () =>
+      cartIds
+        .map((id) => services.find((service) => service.id === id))
+        .filter(Boolean),
+    [cartIds, services],
+  );
+
+  useEffect(() => {
+    saveSessionValue(CART_STORAGE, cartIds);
+  }, [cartIds]);
+
+  // =======================================================
+  // CUSTOMER NAVIGATION
+  // =======================================================
+
+  const setPage = useCallback((nextPage) => {
+    const path =
+      nextPage === "bookings"
+        ? "/my-bookings"
+        : nextPage === "cart"
+          ? "/cart"
+          : "/";
+
+    if (window.location.pathname !== path) {
+      window.history.pushState(null, "", path);
+    }
+
+    if (nextPage === "bookings") {
+      setBookingListState("loading");
+    }
+
+    setCurrentPage(nextPage);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "auto",
+    });
+  }, []);
+
+  useEffect(() => {
+    function handleBackForward() {
+      const nextPage = pageFromUrl();
+
+      if (nextPage !== page) {
+        if (nextPage === "bookings") {
+          setBookingListState("loading");
+        }
+
         setCurrentPage(nextPage);
+      }
     }
-    useEffect(() => {
-        const handleBackForward = () => {
-            const nextPage = pageFromUrl();
-            if (nextPage !== page) {
-                if (nextPage === "bookings") setBookingListState("loading");
-                setCurrentPage(nextPage);
-            }
+
+    window.addEventListener("popstate", handleBackForward);
+
+    return () => {
+      window.removeEventListener("popstate", handleBackForward);
+    };
+  }, [page]);
+
+  // =======================================================
+  // LOAD DYNAMIC CUSTOMER CATALOG
+  // =======================================================
+
+  const loadCatalog = useCallback(async () => {
+    const requestId = ++catalogRequestId.current;
+
+    setLoading(true);
+    setCatalogError("");
+
+    try {
+      const [categoryData, serviceData, bannerData] = await Promise.all([
+        api("categories/"),
+
+        api("services/"),
+
+        api("homepage/banners/").catch((bannerError) => {
+          console.warn("Unable to load homepage banners", bannerError.message);
+
+          return [];
+        }),
+      ]);
+
+      if (requestId !== catalogRequestId.current) {
+        return;
+      }
+
+      dispatch(actions.setCategories(categoryData));
+
+      dispatch(actions.setServices(serviceData));
+
+      dispatch(actions.setBanners(Array.isArray(bannerData) ? bannerData : []));
+    } catch (requestError) {
+      if (requestId === catalogRequestId.current) {
+        setCatalogError(requestError.message);
+      }
+    } finally {
+      if (requestId === catalogRequestId.current) {
+        setLoading(false);
+      }
+    }
+  }, [dispatch]);
+
+  useEffect(() => {
+    loadCatalog();
+
+    return () => {
+      catalogRequestId.current += 1;
+    };
+  }, [loadCatalog]);
+
+  // =======================================================
+  // RESTORE CUSTOMER SESSION
+  // =======================================================
+
+  useEffect(() => {
+    let active = true;
+
+    async function restoreSession() {
+      try {
+        const result = await api("session/");
+
+        if (active) {
+          setUser(result.user || null);
+        }
+      } catch (requestError) {
+        if (active) {
+          setUser(null);
+          setBookings([]);
+          setError(requestError.message);
+        }
+      } finally {
+        if (active) {
+          setSessionLoading(false);
+        }
+      }
+    }
+
+    restoreSession();
+
+    return () => {
+      active = false;
+    };
+  }, [setUser, setBookings]);
+
+  // =======================================================
+  // CUSTOMER BOOKING HISTORY
+  // =======================================================
+
+  const refreshBookings = useCallback(async () => {
+    if (!user) return;
+
+    const requestId = ++bookingRequestId.current;
+
+    setBookingListState("loading");
+    setError("");
+
+    try {
+      const data = await api("bookings/");
+
+      if (requestId !== bookingRequestId.current) {
+        return;
+      }
+
+      setBookings(data);
+      setBookingListState("ready");
+    } catch (requestError) {
+      if (requestId === bookingRequestId.current) {
+        setError(requestError.message);
+        setBookingListState("error");
+      }
+    }
+  }, [user, setBookings]);
+
+  useEffect(() => {
+    if (page === "bookings" && user) {
+      refreshBookings();
+    }
+
+    return () => {
+      bookingRequestId.current += 1;
+    };
+  }, [page, user, refreshBookings]);
+
+  async function loadBookings() {
+    if (!user) {
+      pendingBookings.current = true;
+
+      setError("");
+      setAuth("login");
+
+      return;
+    }
+
+    if (page === "bookings") {
+      await refreshBookings();
+    } else {
+      setBookingListState("loading");
+      setPage("bookings");
+    }
+  }
+
+  function openBookings() {
+    if (sessionLoading || busy) return;
+
+    if (!user) {
+      pendingBookings.current = true;
+
+      setSelected(null);
+      setError("");
+      setAuth("login");
+
+      return;
+    }
+
+    loadBookings();
+  }
+
+  function openHome() {
+    setError("");
+    setPage("home");
+  }
+
+  function openLogin() {
+    if (sessionLoading || busy) return;
+
+    pendingBookings.current = false;
+
+    setSelected(null);
+    setError("");
+    setAuth("login");
+  }
+
+  // =======================================================
+  // ADD SERVICE TO CART
+  // =======================================================
+
+  function addToCart(service) {
+    if (busy || checkoutLock.current) return;
+
+    if (!service?.id) return;
+
+    if (cartIds.includes(service.id)) {
+      setNotice(service.name + " is already in your cart.");
+
+      return;
+    }
+
+    if (cartIds.length >= MAX_CART_ITEMS) {
+      setError("You can book up to 10 services at a time.");
+
+      return;
+    }
+
+    setError("");
+
+    setCartIds((ids) =>
+      ids.includes(service.id) || ids.length >= MAX_CART_ITEMS
+        ? ids
+        : [...ids, service.id],
+    );
+
+    setNotice(service.name + " added to your cart.");
+  }
+
+  // =======================================================
+  // REMOVE SERVICE FROM CART
+  // =======================================================
+
+  function removeFromCart(id) {
+    if (busy || checkoutLock.current) return;
+
+    setCartIds((ids) => ids.filter((item) => item !== id));
+
+    setError("");
+  }
+
+  function clearUnavailableServices() {
+    if (loading || catalogError || busy || checkoutLock.current) {
+      return;
+    }
+
+    setCartIds((ids) =>
+      ids.filter((id) => services.some((service) => service.id === id)),
+    );
+
+    setError("");
+  }
+
+  // =======================================================
+  // CLEAR CART
+  // =======================================================
+
+  function clearCart() {
+    setCartIds([]);
+
+    checkoutRef.current = null;
+
+    saveSessionValue(CART_STORAGE, null);
+    saveSessionValue(CHECKOUT_STORAGE, null);
+  }
+
+  // =======================================================
+  // OPEN SHOPPING CART
+  // =======================================================
+
+  function openCart() {
+    if (busy || checkoutLock.current) return;
+
+    setError("");
+    setNotice("");
+
+    setPage("cart");
+  }
+
+  // =======================================================
+  // MULTIPLE SERVICE CART CHECKOUT
+  // =======================================================
+
+  async function submitCart(event) {
+    event.preventDefault();
+
+    if (checkoutLock.current || busy || sessionLoading || loading) {
+      return;
+    }
+
+    if (!user) {
+      pendingBookings.current = false;
+
+      setSelected(null);
+      setError("");
+      setAuth("login");
+
+      return;
+    }
+
+    if (catalogError) {
+      setError("Unable to verify the service catalog. Please retry.");
+
+      return;
+    }
+
+    if (!cartItems.length || cartItems.length !== cartIds.length) {
+      setError("Remove unavailable services and try again.");
+
+      return;
+    }
+
+    const form = new FormData(event.currentTarget);
+
+    const data = {
+      address: String(form.get("address") || "").trim(),
+
+      phone: String(form.get("phone") || ""),
+
+      items: cartItems.map((service) => ({
+        service: service.id,
+
+        scheduled_date: String(form.get("date-" + service.id) || ""),
+
+        scheduled_time: String(form.get("time-" + service.id) || ""),
+
+        expected_price: String(service.price),
+      })),
+    };
+
+    if (data.address.length < 10 || data.address.length > 300) {
+      setError("Enter a valid service address.");
+
+      return;
+    }
+
+    if (!/^[0-9]{10}$/.test(data.phone)) {
+      setError("Enter a valid 10 digit mobile number.");
+
+      return;
+    }
+
+    if (
+      data.items.some((item) => !item.scheduled_date || !item.scheduled_time)
+    ) {
+      setError("Choose an available date and time for every service.");
+
+      return;
+    }
+
+    checkoutLock.current = true;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      // Retain the same request ID when retrying
+      // an identical checkout request.
+
+      if (!window.crypto?.subtle || !window.crypto?.randomUUID) {
+        throw new Error("Secure checkout requires HTTPS or localhost.");
+      }
+
+      const bytes = new TextEncoder().encode(JSON.stringify([user.id, data]));
+
+      const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+
+      const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+
+      if (
+        checkoutRef.current?.fingerprint !== fingerprint ||
+        !checkoutRef.current?.request_id
+      ) {
+        checkoutRef.current = {
+          fingerprint,
+          request_id: window.crypto.randomUUID(),
         };
-        window.addEventListener("popstate", handleBackForward);
-        return () => window.removeEventListener("popstate", handleBackForward);
-    }, [page]);
-    const bookings = useSelector(state => state.customer.bookings);
-    const setBookings = value => dispatch(actions.setBookings(value));
-    const [selected, setSelected] = useState(null), [auth, setAuth] = useState(null);
-    const [singleSlot,setSingleSlot] = useState({date:dateInIndia(),time:""});
-    const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
-    const [cartIds, setCartIds] = useState(readCart);
-    const checkoutRef = useRef(readCheckout());
-    const checkoutLock = useRef(false);
-    const cartItems = cartIds.map(id => services.find(s => s.id === id)).filter(Boolean);
-    useEffect(() => { saveSessionValue(CART_STORAGE, cartIds); }, [cartIds]);
 
-    function addToCart(service) {
-        if (busy || checkoutLock.current) return;
-        if (cartIds.includes(service.id)) { setNotice(service.name + " is already in your cart."); return; }
-        if (cartIds.length >= 10) { setError("You can book up to 10 services at a time."); return; }
-        setError("");
-        setCartIds(ids => ids.includes(service.id) || ids.length >= 10 ? ids : [...ids, service.id]);
-        setNotice(service.name + " added to your cart.");
+        saveSessionValue(CHECKOUT_STORAGE, checkoutRef.current);
+      }
+
+      const result = await api("bookings/cart/", {
+        ...data,
+
+        request_id: checkoutRef.current.request_id,
+      });
+
+      clearCart();
+
+      await loadBookings();
+
+      setNotice(
+        result.order_reference +
+          " created: " +
+          result.booking_ids.length +
+          " service booking(s). " +
+          "Awaiting admin confirmation.",
+      );
+    } catch (requestError) {
+      setError(
+        requestError.message ||
+          "Could not book services. Check My bookings before submitting different details.",
+      );
+    } finally {
+      checkoutLock.current = false;
+
+      setBusy(false);
+    }
+  }
+
+  // =======================================================
+  // SINGLE SERVICE BOOKING SELECTION
+  // =======================================================
+
+  function choose(service) {
+    if (sessionLoading || busy || checkoutLock.current) {
+      return;
     }
 
-    function clearCart() {
-        setCartIds([]);
-        checkoutRef.current = null;
-        saveSessionValue(CART_STORAGE, null);
-        saveSessionValue(CHECKOUT_STORAGE, null);
-    }
+    pendingBookings.current = false;
 
-    function openCart() {
-        setError("");
-        setNotice("");
-        setPage("cart");
-    }
+    setSingleSlot({
+      date: dateInIndia(),
+      time: "",
+    });
 
-    async function submitCart(event) {
-        event.preventDefault();
-        if (checkoutLock.current || busy) return;
-        if (!user) { setAuth("login"); return; }
-        if (!cartItems.length || cartItems.length !== cartIds.length) {
-            setError("Remove unavailable services and try again.");
-            return;
-        }
-        const form = new FormData(event.currentTarget);
-        const data = {
-            address: String(form.get("address") || "").trim(),
-            phone: String(form.get("phone") || ""),
-            items: cartItems.map(service => ({
-                service: service.id,
-                scheduled_date: String(form.get("date-" + service.id) || ""),
-                scheduled_time: String(form.get("time-" + service.id) || ""),
-                expected_price: String(service.price),
-            })),
-        };
+    setSelected(service);
 
-        checkoutLock.current = true;
-        setBusy(true);
-        setError("");
-        try {
-            // Keep the request token for a retry of the same order, even after refresh.
-            // The stored fingerprint contains no raw address or phone.
-            const bytes = new TextEncoder().encode(JSON.stringify([user.id, data]));
-            const digest = await crypto.subtle.digest("SHA-256", bytes);
-            const fingerprint = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
-            if (checkoutRef.current?.fingerprint !== fingerprint) {
-                checkoutRef.current = {fingerprint, request_id: crypto.randomUUID()};
-                saveSessionValue(CHECKOUT_STORAGE, checkoutRef.current);
-            }
-            const result = await api("bookings/cart/", {...data, request_id: checkoutRef.current.request_id});
-            clearCart();
-            await loadBookings();
-            setNotice(result.order_reference + " created: " + result.booking_ids.length +
-                " service booking(s). Awaiting admin confirmation.");
-        } catch (e) {
-            setError(e.message || "Could not book services. Check My bookings before submitting different details.");
-        } finally {
-            checkoutLock.current = false;
-            setBusy(false);
-        }
-    }
+    setError("");
+    setNotice("");
 
-    useEffect(() => { Promise.all([api("session/"), api("categories/"), api("services/")]).then(([a, b, c]) => { setUser(a.user); setCategories(b); setServices(c); }).catch(e => setError(e.message)).finally(() => setLoading(false)); }, []);
-    // Load booking data only after the logged-in customer has been restored.
-    async function refreshBookings() {
-        setBookingListState("loading");
-        setError("");
-        try {
-            setBookings(await api("bookings/"));
-            setBookingListState("ready");
-        } catch (e) {
-            setError(e.message);
-            setBookingListState("error");
-        }
+    if (!user) {
+      setAuth("login");
     }
-    useEffect(() => {
-        if (page === "bookings" && user) refreshBookings();
-    }, [page, user]);
+  }
 
-    async function loadBookings() {
-        if (page === "bookings") {
-            await refreshBookings();
-        } else {
-            // The effect above fetches the list when the page changes.
-            setPage("bookings");
-        }
-    }
-    function choose(s) { setSingleSlot({date:dateInIndia(),time:""}); setSelected(s); setError(""); setNotice(""); if (!user)
-        setAuth("login"); }
-    async function submitAuth(e) { e.preventDefault(); setBusy(true); setError(""); try {
-        let data = Object.fromEntries(new FormData(e.currentTarget));
-        let result = await api(auth === "register" ? "register/" : "login/", data);
-        setUser(result.user);
+  // =======================================================
+  // CLOSE CUSTOMER DIALOG
+  // =======================================================
+
+  function closeDialog() {
+    if (busy) return;
+
+    pendingBookings.current = false;
+
+    setAuth(null);
+    setSelected(null);
+    setError("");
+  }
+
+  // =======================================================
+  // DIALOG ACCESSIBILITY AND KEYBOARD MANAGEMENT
+  // =======================================================
+
+  const dialogOpen = Boolean(auth || (selected && user));
+
+  useEffect(() => {
+    if (!dialogOpen) return;
+
+    const previousFocus = document.activeElement;
+
+    const previousOverflow = document.body.style.overflow;
+
+    document.body.style.overflow = "hidden";
+
+    const dialog = dialogRef.current;
+
+    dialog?.querySelector("input")?.focus();
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape" && !busy) {
+        pendingBookings.current = false;
+
         setAuth(null);
-        setNotice("Welcome, " + result.user.name + "!");
-    }
-    catch (e) {
-        setError(e.message);
-    }
-    finally {
-        setBusy(false);
-    } }
-    async function submitBooking(e) { e.preventDefault(); if (!selected)
-        return; setBusy(true); setError(""); try {
-        const data = Object.fromEntries(new FormData(e.currentTarget));
-        if (!data.scheduled_time) throw new Error("Choose an available service slot.");
-        const b = await api("bookings/", { ...data, service: selected.id });
         setSelected(null);
-        await loadBookings();
-        setNotice("Booking request saved: ON-" + String(b.id).padStart(5, "0") + ". Awaiting admin confirmation.");
+        setError("");
+
+        return;
+      }
+
+      if (event.key !== "Tab" || !dialog) {
+        return;
+      }
+
+      const elements = Array.from(
+        dialog.querySelectorAll(
+          "button:not(:disabled), " +
+            "input:not(:disabled), " +
+            "select:not(:disabled), " +
+            "textarea:not(:disabled), " +
+            "a[href]",
+        ),
+      ).filter((element) => element.getClientRects().length > 0);
+
+      const first = elements[0];
+
+      const last = elements[elements.length - 1];
+
+      if (!first || !last) return;
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+
+        first.focus();
+      }
     }
-    catch (e) {
-        setError(e.message);
+
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+
+      document.removeEventListener("keydown", handleKeyDown);
+
+      if (previousFocus?.isConnected) {
+        previousFocus.focus();
+      }
+    };
+  }, [dialogOpen, busy]);
+
+  // =======================================================
+  // CUSTOMER AUTHENTICATION
+  // =======================================================
+
+  async function submitAuth(event) {
+    event.preventDefault();
+
+    if (busy || sessionLoading) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      const data = Object.fromEntries(new FormData(event.currentTarget));
+
+      const endpoint = auth === "register" ? "register/" : "login/";
+
+      const result = await api(endpoint, data);
+
+      setUser(result.user);
+      setAuth(null);
+
+      setNotice("Welcome, " + result.user.name + "!");
+
+      if (pendingBookings.current) {
+        pendingBookings.current = false;
+
+        setBookingListState("loading");
+
+        setPage("bookings");
+      }
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
     }
-    finally {
-        setBusy(false);
-    } }
-    async function payDemo(b) { if(!window.confirm("Record a demo payment of "+rupees(b.price)+"? No real money will be charged.")) return; setBusy(true); try {await api("bookings/"+b.id+"/pay-demo/",{}); await loadBookings(); setNotice("Demo payment recorded. Awaiting provider settlement.");} catch(e){setError(e.message);} finally{setBusy(false);} }
-    async function reviewBooking(b) { const rating=window.prompt("Rate this service from 1 to 5"); if(rating===null)return; if(!/^[1-5]$/.test(rating)){setError("Enter a rating from 1 to 5.");return;} const comment=window.prompt("Optional feedback (up to 500 characters)"); if(comment===null)return; setBusy(true);try{await api("bookings/"+b.id+"/review/",{rating:Number(rating),comment});await loadBookings();}catch(e){setError(e.message);}finally{setBusy(false);} }
-    const visible = services.filter(s => (!category || s.category.id === category) && [s.name, s.description, s.category.name].join(" ").toLowerCase().includes(search.toLowerCase()));
-    return <><CustomerNavbar user={user} setPage={setPage} setError={setError} loadBookings={loadBookings} setAuth={setAuth} api={api} setUser={setUser} setBookings={setBookings} setSelected={setSelected} cartCount={cartIds.length} openCart={openCart} clearCart={clearCart} busy={busy} />
-  <main>{notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")}>×</button></div>}{error && !auth && !selected && <div className="error" role="alert">{error}</div>}
-  {page === "home" ? (
-      <BrowseServices search={search} setSearch={setSearch} category={category} setCategory={setCategory} categories={categories} visible={visible} loading={loading} rupees={rupees} choose={choose} addToCart={addToCart} cartIds={cartIds} />
-  ) : page === "cart" ? (
-      <CartPage items={cartItems} unavailable={cartIds.length - cartItems.length}
-        loading={loading} user={user} rupees={rupees} busy={busy}
-        remove={id => setCartIds(ids => ids.filter(item => item !== id))}
-        clearUnavailable={() => setCartIds(ids => ids.filter(id => services.some(s => s.id === id)))}
-        continueShopping={() => {setError(""); setPage("home");}}
-        signIn={() => {setError(""); setAuth("login");}} submit={submitCart} />
-  ) : loading ? (
-      <section className="booking-page"><h1>My bookings</h1><p role="status">Restoring your session…</p></section>
-  ) : !user ? (
-      <section className="booking-page"><h1>My bookings</h1><p>Please sign in to view your bookings.</p><button className="primary" onClick={() => { setError(""); setAuth("login"); }}>Sign in</button></section>
-  ) : bookingListState === "loading" ? (
-      <section className="booking-page"><h1>My bookings</h1><p role="status">Loading your bookings…</p></section>
-  ) : bookingListState === "error" ? (
-      <section className="booking-page"><h1>My bookings</h1><p>Could not load your bookings.</p><button className="primary" onClick={loadBookings}>Retry</button></section>
-  ) : (
-      <MyBookings bookings={bookings} setPage={setPage} rupees={rupees} busy={busy} payDemo={payDemo} reviewBooking={reviewBooking} api={api} loadBookings={loadBookings} setError={setError} />
-  )}
-  </main><CustomerFooter  />
-  {(auth || (selected && user)) && <div className="overlay"><div className="dialog" role="dialog" aria-modal="true" aria-label={auth ? "Account" : "Book service"}><button className="close" aria-label="Close dialog" onClick={() => { setAuth(null); setSelected(null); setError(""); }}>×</button>{auth ? <><div className="section-label">WELCOME TO ONTRACT</div><h2>{auth === "login" ? "Sign in" : "Create your account"}</h2><p className="muted">Book and manage home services.</p><form onSubmit={submitAuth}>{auth === "register" && <label>Full name<input name="name" required maxLength={150}/></label>}<label>Email<input name="email" type="email" required/></label><label>Password<input name="password" type="password" required minLength={auth === "register" ? 8 : 1}/></label>{error && <p className="error">{error}</p>}<button className="primary" disabled={busy}>{busy ? "Please wait…" : auth === "login" ? "Sign in" : "Create account"}</button></form><button className="text-button" onClick={() => { setAuth(auth === "login" ? "register" : "login"); setError(""); }}>{auth === "login" ? "New customer? Register" : "Already registered? Sign in"}</button></> : selected && user && <><div className="section-label">SCHEDULE YOUR SERVICE</div><h2>{selected.name}</h2><p className="muted">{rupees(selected.price)} · {selected.duration_minutes} min</p><form onSubmit={submitBooking}><ServiceSlotPicker key={selected.id} service={selected} value={singleSlot} onChange={setSingleSlot} busy={busy} dateName="scheduled_date" timeName="scheduled_time"/><label>Service address<textarea name="address" minLength={10} maxLength={300} required placeholder="House, street, city, PIN"/></label><label>Mobile number<input name="phone" type="tel" pattern="[0-9]{10}" title="10 digit mobile number" required/></label>{error && <p className="error">{error}</p>}<button className="primary" disabled={busy}>{busy ? "Saving…" : "Request booking · " + rupees(selected.price)}</button></form><small>Admin will assign a contractor. Payment is simulated after service completion; no real charges.</small></>}</div></div>}
-  </>;
+  }
+
+  // =======================================================
+  // SINGLE SERVICE BOOKING CREATION
+  // =======================================================
+
+  async function submitBooking(event) {
+    event.preventDefault();
+
+    if (!selected || !user || busy || checkoutLock.current) {
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+
+    try {
+      const data = Object.fromEntries(new FormData(event.currentTarget));
+
+      if (!data.scheduled_date || !data.scheduled_time) {
+        throw new Error("Choose an available service slot.");
+      }
+
+      const booking = await api("bookings/", {
+        ...data,
+        service: selected.id,
+      });
+
+      setSelected(null);
+
+      await loadBookings();
+
+      const reference =
+        booking.booking_reference ||
+        "ON-" + String(booking.id).padStart(5, "0");
+
+      setNotice(
+        "Booking request saved: " +
+          reference +
+          ". Awaiting admin confirmation.",
+      );
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // =======================================================
+  // EXISTING DEMO PAYMENT FLOW
+  // =======================================================
+
+  async function payDemo(booking) {
+    if (busy) return;
+
+    const confirmed = window.confirm(
+      "Record a demo payment of " +
+        rupees(booking.price) +
+        "? No real money will be charged.",
+    );
+
+    if (!confirmed) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      await api("bookings/" + booking.id + "/pay-demo/", {});
+
+      await loadBookings();
+
+      setNotice("Demo payment recorded. " + "Awaiting provider settlement.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // =======================================================
+  // CUSTOMER REVIEW FLOW
+  // =======================================================
+
+  async function reviewBooking(booking) {
+    if (busy) return;
+
+    const rating = window.prompt("Rate this service from 1 to 5");
+
+    if (rating === null) return;
+
+    if (!/^[1-5]$/.test(rating)) {
+      setError("Enter a rating from 1 to 5.");
+
+      return;
+    }
+
+    const comment = window.prompt("Optional feedback (up to 500 characters)");
+
+    if (comment === null) return;
+
+    if (comment.length > 500) {
+      setError("Feedback cannot exceed 500 characters.");
+
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+
+    try {
+      await api("bookings/" + booking.id + "/review/", {
+        rating: Number(rating),
+        comment,
+      });
+
+      await loadBookings();
+
+      setNotice("Thank you for your feedback.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // =======================================================
+  // SERVICE SEARCH AND CATEGORY FILTERING
+  // =======================================================
+
+  const visible = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    return services.filter((service) => {
+      const categoryMatches = !category || service.category?.id === category;
+
+      const searchableText = [
+        service.name,
+        service.description,
+        service.category?.name,
+        service.specifications,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      return categoryMatches && searchableText.includes(query);
+    });
+  }, [services, category, search]);
+
+  // =======================================================
+  // CUSTOMER PORTAL RENDERING
+  // =======================================================
+
+  return (
+    <>
+      <CustomerNavbar
+        user={user}
+        setPage={setPage}
+        setError={setError}
+        loadBookings={openBookings}
+        setAuth={setAuth}
+        api={api}
+        setUser={setUser}
+        setBookings={setBookings}
+        setSelected={setSelected}
+        search={search}
+        setSearch={setSearch}
+        page={page}
+        cartCount={cartIds.length}
+        openCart={openCart}
+        clearCart={clearCart}
+        busy={busy || sessionLoading}
+      />
+
+      <main>
+        {/* CUSTOMER NOTIFICATIONS */}
+
+        {notice && (
+          <div className="notice" role="status">
+            {notice}
+
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setNotice("")}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {/* CUSTOMER ERROR MESSAGES */}
+
+        {error && !dialogOpen && (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        )}
+
+        {/* CUSTOMER HOMEPAGE */}
+
+        {page === "home" ? (
+          <BrowseServices
+            search={search}
+            setSearch={setSearch}
+            category={category}
+            setCategory={setCategory}
+            categories={categories}
+            banners={banners}
+            services={services}
+            visible={visible}
+            loading={loading}
+            rupees={rupees}
+            choose={choose}
+            catalogError={catalogError}
+            onRetry={loadCatalog}
+            addToCart={addToCart}
+            cartIds={cartIds}
+          />
+        ) : page === "cart" ? (
+          <>
+            {/* SHOPPING CART */}
+
+            {catalogError ? (
+              <section className="booking-page">
+                <h1>Your cart</h1>
+
+                <p role="alert">Could not load the service catalog.</p>
+
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={loadCatalog}
+                  disabled={loading}
+                >
+                  Retry
+                </button>
+              </section>
+            ) : (
+              <CartPage
+                items={cartItems}
+                unavailable={loading ? 0 : cartIds.length - cartItems.length}
+                loading={loading || sessionLoading}
+                user={user}
+                rupees={rupees}
+                busy={busy}
+                remove={removeFromCart}
+                clearUnavailable={clearUnavailableServices}
+                continueShopping={openHome}
+                signIn={openLogin}
+                submit={submitCart}
+              />
+            )}
+          </>
+        ) : sessionLoading ? (
+          <section className="booking-page">
+            <h1>My bookings</h1>
+
+            <p role="status">Restoring your session…</p>
+          </section>
+        ) : !user ? (
+          <section className="booking-page">
+            <h1>My bookings</h1>
+
+            <p>Please sign in to view your bookings.</p>
+
+            <button type="button" className="primary" onClick={openBookings}>
+              Sign in
+            </button>
+          </section>
+        ) : bookingListState === "loading" ? (
+          <section className="booking-page">
+            <h1>My bookings</h1>
+
+            <p role="status">Loading your bookings…</p>
+          </section>
+        ) : bookingListState === "error" ? (
+          <section className="booking-page">
+            <h1>My bookings</h1>
+
+            <p>Could not load your bookings.</p>
+
+            <button type="button" className="primary" onClick={loadBookings}>
+              Retry
+            </button>
+          </section>
+        ) : (
+          <MyBookings
+            bookings={bookings}
+            setPage={setPage}
+            rupees={rupees}
+            busy={busy}
+            payDemo={payDemo}
+            reviewBooking={reviewBooking}
+            api={api}
+            loadBookings={loadBookings}
+            setError={setError}
+          />
+        )}
+      </main>
+
+      {/* CUSTOMER FOOTER */}
+
+      <CustomerFooter
+        user={user}
+        onExplore={openHome}
+        onBookings={openBookings}
+        onSignIn={openLogin}
+      />
+
+      {/* CUSTOMER AUTHENTICATION AND BOOKING DIALOG */}
+
+      {dialogOpen && (
+        <div className="overlay">
+          <div
+            ref={dialogRef}
+            className="dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="customer-dialog-title"
+          >
+            <button
+              type="button"
+              className="close"
+              aria-label="Close dialog"
+              disabled={busy}
+              onClick={closeDialog}
+            >
+              ×
+            </button>
+
+            {auth ? (
+              <>
+                {/* LOGIN AND REGISTRATION */}
+
+                <div className="section-label">WELCOME TO ONTRACT</div>
+
+                <h2 id="customer-dialog-title">
+                  {auth === "login" ? "Sign in" : "Create your account"}
+                </h2>
+
+                <p className="muted">Book and manage home services.</p>
+
+                <form onSubmit={submitAuth}>
+                  {auth === "register" && (
+                    <label>
+                      Full name
+                      <input
+                        name="name"
+                        autoComplete="name"
+                        required
+                        maxLength={150}
+                      />
+                    </label>
+                  )}
+
+                  <label>
+                    Email
+                    <input
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    Password
+                    <input
+                      name="password"
+                      type="password"
+                      autoComplete={
+                        auth === "register"
+                          ? "new-password"
+                          : "current-password"
+                      }
+                      required
+                      minLength={auth === "register" ? 8 : 1}
+                    />
+                  </label>
+
+                  {error && (
+                    <p className="error" role="alert">
+                      {error}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="primary"
+                    disabled={busy || sessionLoading}
+                  >
+                    {busy
+                      ? "Please wait…"
+                      : auth === "login"
+                        ? "Sign in"
+                        : "Create account"}
+                  </button>
+                </form>
+
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setAuth(auth === "login" ? "register" : "login");
+
+                    setError("");
+                  }}
+                >
+                  {auth === "login"
+                    ? "New customer? Register"
+                    : "Already registered? Sign in"}
+                </button>
+              </>
+            ) : (
+              <>
+                {/* SINGLE SERVICE BOOKING */}
+
+                <div className="section-label">SCHEDULE YOUR SERVICE</div>
+
+                <h2 id="customer-dialog-title">{selected.name}</h2>
+
+                <p className="muted">
+                  {rupees(selected.price)}
+                  {" · "}
+                  {selected.duration_minutes}
+                  {" min"}
+                </p>
+
+                <form onSubmit={submitBooking}>
+                  {/* DYNAMIC SERVICE AVAILABILITY */}
+
+                  <ServiceSlotPicker
+                    key={selected.id}
+                    service={selected}
+                    value={singleSlot}
+                    onChange={setSingleSlot}
+                    busy={busy}
+                    dateName="scheduled_date"
+                    timeName="scheduled_time"
+                  />
+
+                  <label>
+                    Service address
+                    <textarea
+                      name="address"
+                      autoComplete="street-address"
+                      minLength={10}
+                      maxLength={300}
+                      required
+                      placeholder="House, street, city, PIN"
+                    />
+                  </label>
+
+                  <label>
+                    Mobile number
+                    <input
+                      name="phone"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
+                      title="10 digit mobile number"
+                      required
+                    />
+                  </label>
+
+                  {error && (
+                    <p className="error" role="alert">
+                      {error}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="primary"
+                    disabled={busy || !singleSlot.date || !singleSlot.time}
+                  >
+                    {busy
+                      ? "Saving…"
+                      : "Request booking · " + rupees(selected.price)}
+                  </button>
+                </form>
+
+                <small>
+                  Admin will assign a contractor. Payment is simulated after
+                  service completion; no real charges.
+                </small>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
 }

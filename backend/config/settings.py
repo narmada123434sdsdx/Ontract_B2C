@@ -72,3 +72,32 @@ EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER or "ontract@localhost"
 if EMAIL_USE_TLS and EMAIL_USE_SSL:
     raise ImproperlyConfigured("Enable either EMAIL_USE_TLS or EMAIL_USE_SSL, not both.")
+
+
+# ---------------------------------------------------------
+# Media storage configuration
+# ---------------------------------------------------------
+
+MEDIA_URL = "/media/"
+
+MEDIA_ROOT = BASE_DIR / "media"
+
+# Maximum permitted catalog image upload: 5 MB.
+CATALOG_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+
+# Maximum decoded image size.
+CATALOG_IMAGE_MAX_PIXELS = 25_000_000
+
+# Supported image formats.
+CATALOG_IMAGE_ALLOWED_FORMATS = (
+    "JPEG",
+    "PNG",
+    "WEBP",
+)
+
+# Optimized image dimensions.
+CATALOG_CATEGORY_IMAGE_SIZE = (480, 480)
+CATALOG_SERVICE_IMAGE_SIZE = (1200, 800)
+CATALOG_BANNER_IMAGE_SIZE = (1600, 1000)
+
+CATALOG_IMAGE_WEBP_QUALITY = 85
