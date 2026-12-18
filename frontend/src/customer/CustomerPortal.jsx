@@ -12,6 +12,8 @@ import { actions } from "./redux/customerSlice";
 import api from "./customerApi";
 
 import MyBookings from "./pages/MyBookings";
+import CartPage from "./pages/CartPage";
+import ServiceSlotPicker, { dateInIndia } from "./pages/ServiceSlotPicker";
 import BrowseServices from "./pages/BrowseServices";
 
 import CustomerFooter from "./components/CustomerFooter";
@@ -20,28 +22,78 @@ import CustomerNavbar from "./components/CustomerNavbar";
 import "./styles/customer.css";
 import "./styles/homepage.css";
 
+// =========================================================
+// CUSTOMER PORTAL CONFIGURATION
+// =========================================================
+
 const rupees = (value) => "₹" + Number(value).toLocaleString("en-IN");
 
-function dateToday() {
-  const date = new Date();
+const CART_STORAGE = "ontract-customer-cart-v1";
+const CHECKOUT_STORAGE = "ontract-customer-checkout-v1";
+const MAX_CART_ITEMS = 10;
 
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
+// =========================================================
+// NAVIGATION HELPERS
+// =========================================================
 
 function pageFromUrl() {
-  return window.location.pathname.replace(/\/+$/, "") === "/my-bookings"
-    ? "bookings"
-    : "home";
+  const path = window.location.pathname.replace(/\/+$/, "");
+
+  if (path === "/my-bookings") return "bookings";
+  if (path === "/cart") return "cart";
+
+  return "home";
 }
+
+// =========================================================
+// CART STORAGE HELPERS
+// =========================================================
+
+function readCart() {
+  try {
+    const ids = JSON.parse(sessionStorage.getItem(CART_STORAGE) || "[]");
+
+    return Array.isArray(ids)
+      ? [
+          ...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0)),
+        ].slice(0, MAX_CART_ITEMS)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function readCheckout() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CHECKOUT_STORAGE) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionValue(key, value) {
+  try {
+    if (value === null) {
+      sessionStorage.removeItem(key);
+    } else {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    // Browsing without session storage still works.
+  }
+}
+
+// =========================================================
+// CUSTOMER PORTAL
+// =========================================================
 
 export default function CustomerPortal() {
   const dispatch = useDispatch();
 
-  // Redux state
+  // =======================================================
+  // REDUX STATE
+  // =======================================================
+
   const user = useSelector((state) => state.customer.user);
 
   const categories = useSelector((state) => state.customer.categories);
@@ -62,9 +114,13 @@ export default function CustomerPortal() {
     [dispatch],
   );
 
-  // UI state
+  // =======================================================
+  // CUSTOMER UI STATE
+  // =======================================================
+
   const [category, setCategory] = useState(0);
   const [search, setSearch] = useState("");
+
   const [page, setCurrentPage] = useState(pageFromUrl);
 
   const [selected, setSelected] = useState(null);
@@ -75,28 +131,70 @@ export default function CustomerPortal() {
 
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+
   const [sessionLoading, setSessionLoading] = useState(true);
 
   const [catalogError, setCatalogError] = useState("");
 
   const [bookingListState, setBookingListState] = useState("loading");
 
+  // =======================================================
+  // SERVICE SLOT STATE
+  // =======================================================
+
+  const [singleSlot, setSingleSlot] = useState({
+    date: dateInIndia(),
+    time: "",
+  });
+
+  // =======================================================
+  // CART STATE
+  // =======================================================
+
+  const [cartIds, setCartIds] = useState(readCart);
+
+  const checkoutRef = useRef(readCheckout());
+  const checkoutLock = useRef(false);
+
   const bookingRequestId = useRef(0);
   const catalogRequestId = useRef(0);
+
   const pendingBookings = useRef(false);
   const dialogRef = useRef(null);
 
-  // Navigation
+  const cartItems = useMemo(
+    () =>
+      cartIds
+        .map((id) => services.find((service) => service.id === id))
+        .filter(Boolean),
+    [cartIds, services],
+  );
+
+  useEffect(() => {
+    saveSessionValue(CART_STORAGE, cartIds);
+  }, [cartIds]);
+
+  // =======================================================
+  // CUSTOMER NAVIGATION
+  // =======================================================
+
   const setPage = useCallback((nextPage) => {
-    const path = nextPage === "bookings" ? "/my-bookings" : "/";
+    const path =
+      nextPage === "bookings"
+        ? "/my-bookings"
+        : nextPage === "cart"
+          ? "/cart"
+          : "/";
 
     if (window.location.pathname !== path) {
       window.history.pushState(null, "", path);
     }
 
-    setCurrentPage((currentPage) => {
-      return currentPage === nextPage ? currentPage : nextPage;
-    });
+    if (nextPage === "bookings") {
+      setBookingListState("loading");
+    }
+
+    setCurrentPage(nextPage);
 
     window.scrollTo({
       top: 0,
@@ -106,15 +204,28 @@ export default function CustomerPortal() {
 
   useEffect(() => {
     function handleBackForward() {
-      setCurrentPage(pageFromUrl());
+      const nextPage = pageFromUrl();
+
+      if (nextPage !== page) {
+        if (nextPage === "bookings") {
+          setBookingListState("loading");
+        }
+
+        setCurrentPage(nextPage);
+      }
     }
 
     window.addEventListener("popstate", handleBackForward);
 
-    return () => window.removeEventListener("popstate", handleBackForward);
-  }, []);
+    return () => {
+      window.removeEventListener("popstate", handleBackForward);
+    };
+  }, [page]);
 
-  // Load public catalog independently of authentication.
+  // =======================================================
+  // LOAD DYNAMIC CUSTOMER CATALOG
+  // =======================================================
+
   const loadCatalog = useCallback(async () => {
     const requestId = ++catalogRequestId.current;
 
@@ -124,9 +235,12 @@ export default function CustomerPortal() {
     try {
       const [categoryData, serviceData, bannerData] = await Promise.all([
         api("categories/"),
+
         api("services/"),
+
         api("homepage/banners/").catch((bannerError) => {
           console.warn("Unable to load homepage banners", bannerError.message);
+
           return [];
         }),
       ]);
@@ -139,11 +253,7 @@ export default function CustomerPortal() {
 
       dispatch(actions.setServices(serviceData));
 
-      dispatch(
-        actions.setBanners(
-          Array.isArray(bannerData) ? bannerData : []
-        )
-      );
+      dispatch(actions.setBanners(Array.isArray(bannerData) ? bannerData : []));
     } catch (requestError) {
       if (requestId === catalogRequestId.current) {
         setCatalogError(requestError.message);
@@ -163,7 +273,10 @@ export default function CustomerPortal() {
     };
   }, [loadCatalog]);
 
-  // Restore customer session.
+  // =======================================================
+  // RESTORE CUSTOMER SESSION
+  // =======================================================
+
   useEffect(() => {
     let active = true;
 
@@ -194,7 +307,10 @@ export default function CustomerPortal() {
     };
   }, [setUser, setBookings]);
 
-  // Booking history
+  // =======================================================
+  // CUSTOMER BOOKING HISTORY
+  // =======================================================
+
   const refreshBookings = useCallback(async () => {
     if (!user) return;
 
@@ -233,8 +349,10 @@ export default function CustomerPortal() {
   async function loadBookings() {
     if (!user) {
       pendingBookings.current = true;
+
       setError("");
       setAuth("login");
+
       return;
     }
 
@@ -247,10 +365,15 @@ export default function CustomerPortal() {
   }
 
   function openBookings() {
+    if (sessionLoading || busy) return;
+
     if (!user) {
       pendingBookings.current = true;
+
+      setSelected(null);
       setError("");
       setAuth("login");
+
       return;
     }
 
@@ -263,17 +386,248 @@ export default function CustomerPortal() {
   }
 
   function openLogin() {
-    pendingBookings.current = false;
-    setError("");
-    setAuth("login");
-  }
-
-  function choose(service) {
     if (sessionLoading || busy) return;
 
     pendingBookings.current = false;
 
+    setSelected(null);
+    setError("");
+    setAuth("login");
+  }
+
+  // =======================================================
+  // ADD SERVICE TO CART
+  // =======================================================
+
+  function addToCart(service) {
+    if (busy || checkoutLock.current) return;
+
+    if (!service?.id) return;
+
+    if (cartIds.includes(service.id)) {
+      setNotice(service.name + " is already in your cart.");
+
+      return;
+    }
+
+    if (cartIds.length >= MAX_CART_ITEMS) {
+      setError("You can book up to 10 services at a time.");
+
+      return;
+    }
+
+    setError("");
+
+    setCartIds((ids) =>
+      ids.includes(service.id) || ids.length >= MAX_CART_ITEMS
+        ? ids
+        : [...ids, service.id],
+    );
+
+    setNotice(service.name + " added to your cart.");
+  }
+
+  // =======================================================
+  // REMOVE SERVICE FROM CART
+  // =======================================================
+
+  function removeFromCart(id) {
+    if (busy || checkoutLock.current) return;
+
+    setCartIds((ids) => ids.filter((item) => item !== id));
+
+    setError("");
+  }
+
+  function clearUnavailableServices() {
+    if (loading || catalogError || busy || checkoutLock.current) {
+      return;
+    }
+
+    setCartIds((ids) =>
+      ids.filter((id) => services.some((service) => service.id === id)),
+    );
+
+    setError("");
+  }
+
+  // =======================================================
+  // CLEAR CART
+  // =======================================================
+
+  function clearCart() {
+    setCartIds([]);
+
+    checkoutRef.current = null;
+
+    saveSessionValue(CART_STORAGE, null);
+    saveSessionValue(CHECKOUT_STORAGE, null);
+  }
+
+  // =======================================================
+  // OPEN SHOPPING CART
+  // =======================================================
+
+  function openCart() {
+    if (busy || checkoutLock.current) return;
+
+    setError("");
+    setNotice("");
+
+    setPage("cart");
+  }
+
+  // =======================================================
+  // MULTIPLE SERVICE CART CHECKOUT
+  // =======================================================
+
+  async function submitCart(event) {
+    event.preventDefault();
+
+    if (checkoutLock.current || busy || sessionLoading || loading) {
+      return;
+    }
+
+    if (!user) {
+      pendingBookings.current = false;
+
+      setSelected(null);
+      setError("");
+      setAuth("login");
+
+      return;
+    }
+
+    if (catalogError) {
+      setError("Unable to verify the service catalog. Please retry.");
+
+      return;
+    }
+
+    if (!cartItems.length || cartItems.length !== cartIds.length) {
+      setError("Remove unavailable services and try again.");
+
+      return;
+    }
+
+    const form = new FormData(event.currentTarget);
+
+    const data = {
+      address: String(form.get("address") || "").trim(),
+
+      phone: String(form.get("phone") || ""),
+
+      items: cartItems.map((service) => ({
+        service: service.id,
+
+        scheduled_date: String(form.get("date-" + service.id) || ""),
+
+        scheduled_time: String(form.get("time-" + service.id) || ""),
+
+        expected_price: String(service.price),
+      })),
+    };
+
+    if (data.address.length < 10 || data.address.length > 300) {
+      setError("Enter a valid service address.");
+
+      return;
+    }
+
+    if (!/^[0-9]{10}$/.test(data.phone)) {
+      setError("Enter a valid 10 digit mobile number.");
+
+      return;
+    }
+
+    if (
+      data.items.some((item) => !item.scheduled_date || !item.scheduled_time)
+    ) {
+      setError("Choose an available date and time for every service.");
+
+      return;
+    }
+
+    checkoutLock.current = true;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      // Retain the same request ID when retrying
+      // an identical checkout request.
+
+      if (!window.crypto?.subtle || !window.crypto?.randomUUID) {
+        throw new Error("Secure checkout requires HTTPS or localhost.");
+      }
+
+      const bytes = new TextEncoder().encode(JSON.stringify([user.id, data]));
+
+      const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+
+      const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+
+      if (
+        checkoutRef.current?.fingerprint !== fingerprint ||
+        !checkoutRef.current?.request_id
+      ) {
+        checkoutRef.current = {
+          fingerprint,
+          request_id: window.crypto.randomUUID(),
+        };
+
+        saveSessionValue(CHECKOUT_STORAGE, checkoutRef.current);
+      }
+
+      const result = await api("bookings/cart/", {
+        ...data,
+
+        request_id: checkoutRef.current.request_id,
+      });
+
+      clearCart();
+
+      await loadBookings();
+
+      setNotice(
+        result.order_reference +
+          " created: " +
+          result.booking_ids.length +
+          " service booking(s). " +
+          "Awaiting admin confirmation.",
+      );
+    } catch (requestError) {
+      setError(
+        requestError.message ||
+          "Could not book services. Check My bookings before submitting different details.",
+      );
+    } finally {
+      checkoutLock.current = false;
+
+      setBusy(false);
+    }
+  }
+
+  // =======================================================
+  // SINGLE SERVICE BOOKING SELECTION
+  // =======================================================
+
+  function choose(service) {
+    if (sessionLoading || busy || checkoutLock.current) {
+      return;
+    }
+
+    pendingBookings.current = false;
+
+    setSingleSlot({
+      date: dateInIndia(),
+      time: "",
+    });
+
     setSelected(service);
+
     setError("");
     setNotice("");
 
@@ -281,6 +635,10 @@ export default function CustomerPortal() {
       setAuth("login");
     }
   }
+
+  // =======================================================
+  // CLOSE CUSTOMER DIALOG
+  // =======================================================
 
   function closeDialog() {
     if (busy) return;
@@ -292,13 +650,17 @@ export default function CustomerPortal() {
     setError("");
   }
 
-  // Basic dialog keyboard and focus management.
+  // =======================================================
+  // DIALOG ACCESSIBILITY AND KEYBOARD MANAGEMENT
+  // =======================================================
+
   const dialogOpen = Boolean(auth || (selected && user));
 
   useEffect(() => {
     if (!dialogOpen) return;
 
     const previousFocus = document.activeElement;
+
     const previousOverflow = document.body.style.overflow;
 
     document.body.style.overflow = "hidden";
@@ -310,9 +672,12 @@ export default function CustomerPortal() {
     function handleKeyDown(event) {
       if (event.key === "Escape" && !busy) {
         pendingBookings.current = false;
+
         setAuth(null);
         setSelected(null);
         setError("");
+
+        return;
       }
 
       if (event.key !== "Tab" || !dialog) {
@@ -330,15 +695,18 @@ export default function CustomerPortal() {
       ).filter((element) => element.getClientRects().length > 0);
 
       const first = elements[0];
+
       const last = elements[elements.length - 1];
 
       if (!first || !last) return;
 
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
+
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault();
+
         first.focus();
       }
     }
@@ -356,7 +724,10 @@ export default function CustomerPortal() {
     };
   }, [dialogOpen, busy]);
 
-  // Authentication
+  // =======================================================
+  // CUSTOMER AUTHENTICATION
+  // =======================================================
+
   async function submitAuth(event) {
     event.preventDefault();
 
@@ -379,7 +750,9 @@ export default function CustomerPortal() {
 
       if (pendingBookings.current) {
         pendingBookings.current = false;
+
         setBookingListState("loading");
+
         setPage("bookings");
       }
     } catch (requestError) {
@@ -389,17 +762,26 @@ export default function CustomerPortal() {
     }
   }
 
-  // Booking creation
+  // =======================================================
+  // SINGLE SERVICE BOOKING CREATION
+  // =======================================================
+
   async function submitBooking(event) {
     event.preventDefault();
 
-    if (!selected || !user || busy) return;
+    if (!selected || !user || busy || checkoutLock.current) {
+      return;
+    }
 
     setBusy(true);
     setError("");
 
     try {
       const data = Object.fromEntries(new FormData(event.currentTarget));
+
+      if (!data.scheduled_date || !data.scheduled_time) {
+        throw new Error("Choose an available service slot.");
+      }
 
       const booking = await api("bookings/", {
         ...data,
@@ -410,9 +792,13 @@ export default function CustomerPortal() {
 
       await loadBookings();
 
+      const reference =
+        booking.booking_reference ||
+        "ON-" + String(booking.id).padStart(5, "0");
+
       setNotice(
-        "Booking request saved: ON-" +
-          String(booking.id).padStart(5, "0") +
+        "Booking request saved: " +
+          reference +
           ". Awaiting admin confirmation.",
       );
     } catch (requestError) {
@@ -422,7 +808,10 @@ export default function CustomerPortal() {
     }
   }
 
-  // Existing demo payment flow.
+  // =======================================================
+  // EXISTING DEMO PAYMENT FLOW
+  // =======================================================
+
   async function payDemo(booking) {
     if (busy) return;
 
@@ -450,7 +839,10 @@ export default function CustomerPortal() {
     }
   }
 
-  // Existing customer review flow.
+  // =======================================================
+  // CUSTOMER REVIEW FLOW
+  // =======================================================
+
   async function reviewBooking(booking) {
     if (busy) return;
 
@@ -460,6 +852,7 @@ export default function CustomerPortal() {
 
     if (!/^[1-5]$/.test(rating)) {
       setError("Enter a rating from 1 to 5.");
+
       return;
     }
 
@@ -469,6 +862,7 @@ export default function CustomerPortal() {
 
     if (comment.length > 500) {
       setError("Feedback cannot exceed 500 characters.");
+
       return;
     }
 
@@ -491,7 +885,10 @@ export default function CustomerPortal() {
     }
   }
 
-  // Derived service search results.
+  // =======================================================
+  // SERVICE SEARCH AND CATEGORY FILTERING
+  // =======================================================
+
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -512,6 +909,10 @@ export default function CustomerPortal() {
     });
   }, [services, category, search]);
 
+  // =======================================================
+  // CUSTOMER PORTAL RENDERING
+  // =======================================================
+
   return (
     <>
       <CustomerNavbar
@@ -527,9 +928,15 @@ export default function CustomerPortal() {
         search={search}
         setSearch={setSearch}
         page={page}
+        cartCount={cartIds.length}
+        openCart={openCart}
+        clearCart={clearCart}
+        busy={busy || sessionLoading}
       />
 
       <main>
+        {/* CUSTOMER NOTIFICATIONS */}
+
         {notice && (
           <div className="notice" role="status">
             {notice}
@@ -544,11 +951,15 @@ export default function CustomerPortal() {
           </div>
         )}
 
+        {/* CUSTOMER ERROR MESSAGES */}
+
         {error && !dialogOpen && (
           <div className="error" role="alert">
             {error}
           </div>
         )}
+
+        {/* CUSTOMER HOMEPAGE */}
 
         {page === "home" ? (
           <BrowseServices
@@ -565,7 +976,44 @@ export default function CustomerPortal() {
             choose={choose}
             catalogError={catalogError}
             onRetry={loadCatalog}
+            addToCart={addToCart}
+            cartIds={cartIds}
           />
+        ) : page === "cart" ? (
+          <>
+            {/* SHOPPING CART */}
+
+            {catalogError ? (
+              <section className="booking-page">
+                <h1>Your cart</h1>
+
+                <p role="alert">Could not load the service catalog.</p>
+
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={loadCatalog}
+                  disabled={loading}
+                >
+                  Retry
+                </button>
+              </section>
+            ) : (
+              <CartPage
+                items={cartItems}
+                unavailable={loading ? 0 : cartIds.length - cartItems.length}
+                loading={loading || sessionLoading}
+                user={user}
+                rupees={rupees}
+                busy={busy}
+                remove={removeFromCart}
+                clearUnavailable={clearUnavailableServices}
+                continueShopping={openHome}
+                signIn={openLogin}
+                submit={submitCart}
+              />
+            )}
+          </>
         ) : sessionLoading ? (
           <section className="booking-page">
             <h1>My bookings</h1>
@@ -578,7 +1026,7 @@ export default function CustomerPortal() {
 
             <p>Please sign in to view your bookings.</p>
 
-            <button className="primary" onClick={openBookings}>
+            <button type="button" className="primary" onClick={openBookings}>
               Sign in
             </button>
           </section>
@@ -594,7 +1042,7 @@ export default function CustomerPortal() {
 
             <p>Could not load your bookings.</p>
 
-            <button className="primary" onClick={loadBookings}>
+            <button type="button" className="primary" onClick={loadBookings}>
               Retry
             </button>
           </section>
@@ -613,12 +1061,16 @@ export default function CustomerPortal() {
         )}
       </main>
 
+      {/* CUSTOMER FOOTER */}
+
       <CustomerFooter
         user={user}
         onExplore={openHome}
         onBookings={openBookings}
         onSignIn={openLogin}
       />
+
+      {/* CUSTOMER AUTHENTICATION AND BOOKING DIALOG */}
 
       {dialogOpen && (
         <div className="overlay">
@@ -641,6 +1093,8 @@ export default function CustomerPortal() {
 
             {auth ? (
               <>
+                {/* LOGIN AND REGISTRATION */}
+
                 <div className="section-label">WELCOME TO ONTRACT</div>
 
                 <h2 id="customer-dialog-title">
@@ -723,6 +1177,8 @@ export default function CustomerPortal() {
               </>
             ) : (
               <>
+                {/* SINGLE SERVICE BOOKING */}
+
                 <div className="section-label">SCHEDULE YOUR SERVICE</div>
 
                 <h2 id="customer-dialog-title">{selected.name}</h2>
@@ -735,34 +1191,17 @@ export default function CustomerPortal() {
                 </p>
 
                 <form onSubmit={submitBooking}>
-                  <label>
-                    Date
-                    <input
-                      type="date"
-                      name="scheduled_date"
-                      min={dateToday()}
-                      required
-                    />
-                  </label>
+                  {/* DYNAMIC SERVICE AVAILABILITY */}
 
-                  <label>
-                    Preferred time
-                    <select name="scheduled_time" required>
-                      <option value="">Select a slot</option>
-
-                      {Array.from({ length: 10 }, (_, index) => index + 9).map(
-                        (hour) => (
-                          <option
-                            key={hour}
-                            value={String(hour).padStart(2, "0") + ":00"}
-                          >
-                            {hour > 12 ? hour - 12 : hour}
-                            :00 {hour >= 12 ? "PM" : "AM"}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                  </label>
+                  <ServiceSlotPicker
+                    key={selected.id}
+                    service={selected}
+                    value={singleSlot}
+                    onChange={setSingleSlot}
+                    busy={busy}
+                    dateName="scheduled_date"
+                    timeName="scheduled_time"
+                  />
 
                   <label>
                     Service address
@@ -796,7 +1235,11 @@ export default function CustomerPortal() {
                     </p>
                   )}
 
-                  <button type="submit" className="primary" disabled={busy}>
+                  <button
+                    type="submit"
+                    className="primary"
+                    disabled={busy || !singleSlot.date || !singleSlot.time}
+                  >
                     {busy
                       ? "Saving…"
                       : "Request booking · " + rupees(selected.price)}

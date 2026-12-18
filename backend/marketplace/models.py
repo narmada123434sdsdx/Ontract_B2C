@@ -1,4 +1,3 @@
-
 import uuid
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -305,6 +304,12 @@ class Contractor(models.Model):
         on_delete=models.PROTECT,
     )
 
+    categories = models.ManyToManyField(
+        Category,
+        blank=True,
+        related_name="approved_contractors",
+    )
+
     phone = models.CharField(
         max_length=15,
     )
@@ -332,27 +337,27 @@ class ContractorApplication(models.Model):
 
     category = models.ForeignKey(
         Category,
-        on_delete=models.PROTECT,
+        on_delete=models.PROTECT
     )
 
-    phone = models.CharField(
-        max_length=15,
+    # Keep category as the primary/legacy category; all approved skills
+    # are stored in categories.
+    categories = models.ManyToManyField(
+        Category,
+        blank=True,
+        related_name="contractor_applications",
     )
+
+    phone = models.CharField(max_length=15)
 
     status = models.CharField(
         max_length=10,
         choices=Status.choices,
-        default=Status.PENDING,
+        default=Status.PENDING
     )
 
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-    )
-
-    reviewed_at = models.DateTimeField(
-        null=True,
-        blank=True,
-    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
 
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -369,9 +374,34 @@ class ContractorApplication(models.Model):
         )
 
 
-# =========================================================
-# BOOKING
-# =========================================================
+class BookingOrder(models.Model):
+
+    customer = models.ForeignKey(
+        Customer,
+        on_delete=models.PROTECT,
+        related_name="orders"
+    )
+
+    request_id = models.UUIDField(editable=False)
+
+    request_hash = models.CharField(
+        max_length=64,
+        editable=False
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer", "request_id"],
+                name="unique_customer_cart_request"
+            )
+        ]
+
+    def __str__(self):
+        return f"ORD-{self.pk:05d}" if self.pk is not None else "New order"
+
 
 class Booking(models.Model):
 
@@ -391,7 +421,15 @@ class Booking(models.Model):
     customer = models.ForeignKey(
         Customer,
         on_delete=models.PROTECT,
-        related_name="bookings",
+        related_name="bookings"
+    )
+
+    order = models.ForeignKey(
+        BookingOrder,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="bookings"
     )
 
     contractor = models.ForeignKey(
@@ -399,65 +437,80 @@ class Booking(models.Model):
         null=True,
         blank=True,
         on_delete=models.PROTECT,
-        related_name="jobs",
+        related_name="jobs"
     )
 
     service = models.ForeignKey(
         Service,
-        on_delete=models.PROTECT,
+        on_delete=models.PROTECT
+    )
+
+    # Snapshot the service category prefix when a booking is created.
+    # Historical bookings keep their original ON references.
+    reference_prefix = models.CharField(
+        max_length=24,
+        default="ON",
+        editable=False
     )
 
     price = models.DecimalField(
         max_digits=10,
-        decimal_places=2,
+        decimal_places=2
     )
 
-    specifications = models.TextField(
-        blank=True,
-    )
+    specifications = models.TextField(blank=True)
 
     commission_percent = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=0,
+        default=0
     )
 
     commission_amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        default=0,
+        default=0
     )
 
     provider_amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        default=0,
+        default=0
     )
 
     scheduled_date = models.DateField()
-
     scheduled_time = models.TimeField()
 
-    address = models.CharField(
-        max_length=300,
+    booked_duration_minutes = models.PositiveIntegerField(
+        null=True,
+        blank=True
     )
 
-    phone = models.CharField(
-        max_length=15,
-    )
+    address = models.CharField(max_length=300)
+    phone = models.CharField(max_length=15)
 
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
-        default=Status.PENDING,
+        default=Status.PENDING
     )
 
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def booking_reference(self):
+        if self.pk is None:
+            return ""
+        return f"{self.reference_prefix}-{self.pk:05d}"
+
+    @property
+    def order_reference(self):
+        if self.order_id is None:
+            return None
+        return f"ORD-{self.order_id:05d}"
 
     def __str__(self):
-        return f"ON-{self.pk:05d} | {self.service}"
+        return f"{self.booking_reference or 'New booking'} | {self.service}"
 
 
 # =========================================================

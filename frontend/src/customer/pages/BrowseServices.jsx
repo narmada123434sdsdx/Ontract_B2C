@@ -1,29 +1,42 @@
 import React from "react";
+
 import HeroSection from "../components/HeroSection";
 import ServiceCard from "../components/ServiceCard";
 import PromotionalBanner from "../components/PromotionalBanner";
 
+// =========================================================
+// CUSTOMER SERVICE BROWSING
+// =========================================================
+
 export default function BrowseServices({
-  search,
+  search = "",
   setSearch,
-  category,
+  category = 0,
   setCategory,
-  categories,
+  categories = [],
   banners = [],
   services = [],
-  visible,
+  visible = [],
   loading,
   rupees,
   choose,
   catalogError = "",
   onRetry,
+  addToCart,
+  cartIds = [],
 }) {
   const isFiltered = category !== 0 || Boolean(search.trim());
 
   const selectedCategory = categories.find((item) => item.id === category);
 
+  // =======================================================
+  // CATALOG NAVIGATION
+  // =======================================================
+
   function scrollToCatalog() {
-    document.getElementById("catalog")?.scrollIntoView({ behavior: "auto" });
+    document.getElementById("catalog")?.scrollIntoView({
+      behavior: "auto",
+    });
   }
 
   function handleCategorySelect(categoryId) {
@@ -36,11 +49,13 @@ export default function BrowseServices({
     setSearch("");
   }
 
+  // =======================================================
+  // DYNAMIC HOMEPAGE BANNER ACTIONS
+  // =======================================================
+
   function handleBannerClick(banner) {
     if (banner.service_id) {
-      const service = services.find(
-        (item) => item.id === banner.service_id
-      );
+      const service = services.find((item) => item.id === banner.service_id);
 
       if (service) {
         choose(service);
@@ -51,15 +66,34 @@ export default function BrowseServices({
     setSearch("");
 
     const targetCategory = categories.find(
-      (item) => item.id === banner.category_id
+      (item) => item.id === banner.category_id,
     );
 
     setCategory(targetCategory ? targetCategory.id : 0);
+
     scrollToCatalog();
   }
 
+  // =======================================================
+  // SHOPPING CART ACTION
+  // =======================================================
+
+  function handleAddToCart(service) {
+    if (loading || catalogError) return;
+
+    if (cartIds.includes(service.id)) return;
+
+    addToCart(service);
+  }
+
+  // =======================================================
+  // CUSTOMER HOMEPAGE
+  // =======================================================
+
   return (
     <div className="oc-homepage">
+      {/* DYNAMIC HERO SECTION */}
+
       <HeroSection
         categories={categories}
         category={category}
@@ -69,6 +103,8 @@ export default function BrowseServices({
         onBannerClick={handleBannerClick}
       />
 
+      {/* DYNAMIC PROMOTIONAL BANNERS */}
+
       <PromotionalBanner
         banners={banners}
         onBannerClick={handleBannerClick}
@@ -77,6 +113,8 @@ export default function BrowseServices({
           scrollToCatalog();
         }}
       />
+
+      {/* SERVICE CATALOG */}
 
       <section
         id="catalog"
@@ -104,6 +142,8 @@ export default function BrowseServices({
           )}
         </div>
 
+        {/* ACTIVE SEARCH AND CATEGORY FILTERS */}
+
         {isFiltered && (
           <div className="oc-filter-summary">
             <div className="oc-filter-tags">
@@ -117,6 +157,8 @@ export default function BrowseServices({
             </button>
           </div>
         )}
+
+        {/* CATALOG LOADING STATE */}
 
         {loading ? (
           <div
@@ -136,7 +178,9 @@ export default function BrowseServices({
               </div>
             ))}
           </div>
-        ) : catalogError ? (
+        ) : /* CATALOG ERROR STATE */
+
+        catalogError ? (
           <div className="oc-catalog-empty" role="alert">
             <h3>Unable to load services</h3>
 
@@ -146,7 +190,9 @@ export default function BrowseServices({
               Try again
             </button>
           </div>
-        ) : visible.length === 0 ? (
+        ) : /* EMPTY SERVICE CATALOG */
+
+        visible.length === 0 ? (
           <div className="oc-catalog-empty">
             <svg
               width="48"
@@ -158,6 +204,7 @@ export default function BrowseServices({
               aria-hidden="true"
             >
               <circle cx="10" cy="10" r="6" />
+
               <path d="m15 15 6 6" />
             </svg>
 
@@ -176,18 +223,98 @@ export default function BrowseServices({
             )}
           </div>
         ) : (
+          /* DYNAMIC SERVICE CARDS */
+
           <div className="oc-services-grid">
-            {visible.map((service) => (
-              <ServiceCard
-                key={service.id}
-                service={service}
-                rupees={rupees}
-                onBook={choose}
-              />
-            ))}
+            {visible.map((service) => {
+              const isInCart = cartIds.includes(service.id);
+
+              return (
+                <div
+                  key={service.id}
+                  className="oc-service-item"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                    minWidth: 0,
+                  }}
+                >
+                  <ServiceCard
+                    service={service}
+                    rupees={rupees}
+                    onBook={choose}
+                  />
+
+                  {/* SHOPPING CART ACTION */}
+
+                  <button
+                    type="button"
+                    className="primary oc-add-to-cart"
+                    disabled={isInCart}
+                    aria-label={
+                      isInCart
+                        ? service.name + " already in cart"
+                        : "Add " + service.name + " to cart"
+                    }
+                    onClick={() => handleAddToCart(service)}
+                    style={{
+                      width: "100%",
+                      minHeight: "42px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    {isInCart ? (
+                      <>
+                        <svg
+                          width="19"
+                          height="19"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m5 12 4 4L19 6" />
+                        </svg>
+                        Added to cart
+                      </>
+                    ) : (
+                      <>
+                        <svg
+                          width="19"
+                          height="19"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="9" cy="21" r="1" />
+
+                          <circle cx="20" cy="21" r="1" />
+
+                          <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+                        </svg>
+                        Add to cart
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
+
+      {/* HOW ONTRACT WORKS */}
 
       <section
         className="oc-homepage-section oc-how-it-works"
@@ -202,21 +329,32 @@ export default function BrowseServices({
         </div>
 
         <div className="oc-steps-grid">
+          {/* STEP 1 */}
+
           <article className="oc-step">
             <span className="oc-step-number">01</span>
 
-            <h3>Choose a service</h3>
+            <h3>Choose your services</h3>
 
-            <p>Explore available services and select what your home needs.</p>
+            <p>
+              Explore available services and book individually or add multiple
+              services to your cart.
+            </p>
           </article>
+
+          {/* STEP 2 */}
 
           <article className="oc-step">
             <span className="oc-step-number">02</span>
 
             <h3>Schedule your booking</h3>
 
-            <p>Select your preferred date, time and service address.</p>
+            <p>
+              Select an available date, time and provide your service address.
+            </p>
           </article>
+
+          {/* STEP 3 */}
 
           <article className="oc-step">
             <span className="oc-step-number">03</span>
@@ -225,6 +363,8 @@ export default function BrowseServices({
 
             <p>Our team confirms your booking and assigns a contractor.</p>
           </article>
+
+          {/* STEP 4 */}
 
           <article className="oc-step">
             <span className="oc-step-number">04</span>
