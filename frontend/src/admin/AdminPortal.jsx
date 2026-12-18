@@ -1,5 +1,8 @@
 import AdminBookingTable from "./components/AdminBookingTable";
-import { bookingFilters, matchesBookingFilter } from "./components/bookingWorkflow";
+import {
+  bookingFilters,
+  matchesBookingFilter,
+} from "./components/bookingWorkflow";
 import AdminDashboard from "./components/AdminDashboard";
 import AdminPagination from "./components/AdminPagination";
 import AdminIcon from "./components/AdminIcon";
@@ -14,6 +17,10 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminUsers from "./pages/AdminUsers";
 import ContractorApplications from "./pages/ContractorApplications";
 import AdminFinance from "./components/AdminFinance";
+import AdminCategories from "./pages/AdminCategories";
+import AdminServices from "./pages/AdminServices";
+import AdminHomepage from "./pages/AdminHomepage";
+
 const money = (v) => "₹" + Number(v).toLocaleString("en-IN");
 const sections = [
   "Dashboard",
@@ -21,6 +28,7 @@ const sections = [
   "Customers",
   "Services",
   "Categories",
+  "Homepage",
   "Contractors",
   "Applications",
   "Finance",
@@ -30,7 +38,9 @@ const sections = [
 const adminSectionPath = (name) => "/admin/" + name.toLowerCase();
 function sectionFromUrl(pathname = window.location.pathname) {
   const path = pathname.replace(/\/+$/, "");
-  return sections.find((name) => adminSectionPath(name) === path) || "Dashboard";
+  return (
+    sections.find((name) => adminSectionPath(name) === path) || "Dashboard"
+  );
 }
 
 const fields = {
@@ -82,7 +92,9 @@ export default function AdminPortal() {
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState("ALL"),
     [edit, setEdit] = useState(null);
-  const [page, setPage] = useState(1), [pageSize, setPageSize] = useState(10), [success,setSuccess]=useState("");
+  const [page, setPage] = useState(1),
+    [pageSize, setPageSize] = useState(10),
+    [success, setSuccess] = useState("");
   const requestVersion = useRef(0);
   function route(s, nextFilter = "ALL", updateHistory = true) {
     if (!sections.includes(s)) return;
@@ -104,7 +116,7 @@ export default function AdminPortal() {
     setError("");
   }
   function load(s) {
-    if (s === "Admins" || s === "Applications") {
+    if (["Admins", "Applications", "Homepage"].includes(s)) {
       setRows([]);
       setLoading(false);
       return Promise.resolve();
@@ -152,7 +164,11 @@ export default function AdminPortal() {
         const requestedSection = sectionFromUrl();
         setSection(requestedSection);
         if (r.user) {
-          window.history.replaceState(null, "", adminSectionPath(requestedSection));
+          window.history.replaceState(
+            null,
+            "",
+            adminSectionPath(requestedSection),
+          );
         } else {
           window.history.replaceState(null, "", "/admin/login");
         }
@@ -273,7 +289,11 @@ export default function AdminPortal() {
         "admin/" + section.toLowerCase() + "/" + (edit.id ? edit.id + "/" : ""),
         data,
       );
-      setSuccess(edit.id ? "Details updated successfully." : "New record created successfully.");
+      setSuccess(
+        edit.id
+          ? "Details updated successfully."
+          : "New record created successfully.",
+      );
       setEdit(null);
       await load(section);
     } catch (e) {
@@ -283,83 +303,157 @@ export default function AdminPortal() {
     }
   }
   const visible = rows.filter((r) => {
-    const reference = section === "Bookings" ? " ON-" + String(r.id).padStart(5,"0") : "";
-    const matchesSearch = (Object.values(r).join(" ") + reference).toLowerCase().includes(search.trim().toLowerCase());
-    const matchesFilter = section === "Bookings" ? matchesBookingFilter(r, filter) : filter === "ALL" || r.status === filter ||
-      (filter === "ACTIVE" && r.active === true) || (filter === "INACTIVE" && r.active === false) ||
-      (filter === "PUBLISHED" && r.active === true) || (filter === "DRAFT" && r.active === false) ||
-      (section === "Finance" && r.settlement_status === filter);
+    const reference =
+      section === "Bookings" ? " ON-" + String(r.id).padStart(5, "0") : "";
+    const matchesSearch = (Object.values(r).join(" ") + reference)
+      .toLowerCase()
+      .includes(search.trim().toLowerCase());
+    const matchesFilter =
+      section === "Bookings"
+        ? matchesBookingFilter(r, filter)
+        : filter === "ALL" ||
+          r.status === filter ||
+          (filter === "ACTIVE" && r.active === true) ||
+          (filter === "INACTIVE" && r.active === false) ||
+          (filter === "PUBLISHED" && r.active === true) ||
+          (filter === "DRAFT" && r.active === false) ||
+          (section === "Finance" && r.settlement_status === filter);
     return matchesSearch && matchesFilter;
   });
-  const queueCount = key => loading || error ? "—" : rows.filter(r => matchesBookingFilter(r, key)).length;
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(visible.length/pageSize)));
-  const pageRows = visible.slice((currentPage-1)*pageSize,currentPage*pageSize);
-  const filterOptions = section === "Bookings"
-    ? bookingFilters.map(([key]) => key)
-    : ["Customers","Contractors"].includes(section) ? ["ALL","ACTIVE","INACTIVE"]
-    : section === "Services" ? ["ALL","PUBLISHED","DRAFT"]
-    : section === "Finance" ? ["ALL","PENDING","DEMO_SETTLED"] : null;
+  const queueCount = (key) =>
+    loading || error
+      ? "—"
+      : rows.filter((r) => matchesBookingFilter(r, key)).length;
+  const currentPage = Math.min(
+    page,
+    Math.max(1, Math.ceil(visible.length / pageSize)),
+  );
+  const pageRows = visible.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
+  const filterOptions =
+    section === "Bookings"
+      ? bookingFilters.map(([key]) => key)
+      : ["Customers", "Contractors"].includes(section)
+        ? ["ALL", "ACTIVE", "INACTIVE"]
+        : section === "Services"
+          ? ["ALL", "PUBLISHED", "DRAFT"]
+          : section === "Finance"
+            ? ["ALL", "PENDING", "DEMO_SETTLED"]
+            : null;
   if (!ready) return <div className="ad-login">Loading administration…</div>;
   if (!user) return <AdminLogin signIn={signIn} error={error} busy={busy} />;
-  if (section === "Finance")
-  return (
-    <div className="ad-shell">
-      <AdminSidebar
-        sections={sections}
-        section={section}
-        busy={busy}
-        route={route}
-      />
+  if (section === "Homepage") {
+    return (
+      <div className="ad-shell">
+        <AdminSidebar
+          sections={sections}
+          section={section}
+          busy={busy}
+          route={route}
+        />
 
-      <div className="ad-work">
-        <AdminNavbar user={user} signOut={signOut} />
+        <div className="ad-work">
+          <AdminNavbar user={user} signOut={signOut} />
 
-        <div className="ad-content">
-          <div className="ad-heading">
-            <div>
-              <div className="ad-nav-label">ADMIN PORTAL</div>
-              <h1>Finance</h1>
-              <p>
-                Monitor customer payments and contractor settlements.
-              </p>
-            </div>
+          <div className="ad-content">
+            <AdminHomepage />
           </div>
-
-          {error && (
-            <div className="ad-error" role="alert">
-              {error}
-              <button onClick={() => load("Finance")}>
-                Retry
-              </button>
-            </div>
-          )}
-
-          {success && (
-            <div className="ad-success ad-feedback" role="status">
-              {success}
-              <button
-                aria-label="Dismiss message"
-                onClick={() => setSuccess("")}
-              >
-                ×
-              </button>
-            </div>
-          )}
-
-          <AdminFinance
-            rows={rows}
-            busy={busy}
-            loading={loading}
-            error={error}
-            refresh={() => load("Finance")}
-            settle={settle}
-          />
         </div>
       </div>
-    </div>
-  );
-  if (section === "Admins")
+    );
+  }
 
+  if (section === "Categories" || section === "Services") {
+    return (
+      <div className="ad-shell">
+        <AdminSidebar
+          sections={sections}
+          section={section}
+          busy={busy}
+          route={route}
+        />
+
+        <div className="ad-work">
+          <AdminNavbar user={user} signOut={signOut} />
+
+          <div className="ad-content">
+            {section === "Categories" ? (
+              <AdminCategories
+                key="categories"
+                loading={loading}
+                error={error}
+                reload={() => load("Categories")}
+              />
+            ) : (
+              <AdminServices
+                key="services"
+                loading={loading}
+                error={error}
+                reload={() => load("Services")}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (section === "Finance")
+    return (
+      <div className="ad-shell">
+        <AdminSidebar
+          sections={sections}
+          section={section}
+          busy={busy}
+          route={route}
+        />
+
+        <div className="ad-work">
+          <AdminNavbar user={user} signOut={signOut} />
+
+          <div className="ad-content">
+            <div className="ad-heading">
+              <div>
+                <div className="ad-nav-label">ADMIN PORTAL</div>
+                <h1>Finance</h1>
+                <p>Monitor customer payments and contractor settlements.</p>
+              </div>
+            </div>
+
+            {error && (
+              <div className="ad-error" role="alert">
+                {error}
+                <button onClick={() => load("Finance")}>Retry</button>
+              </div>
+            )}
+
+            {success && (
+              <div className="ad-success ad-feedback" role="status">
+                {success}
+                <button
+                  aria-label="Dismiss message"
+                  onClick={() => setSuccess("")}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
+            <AdminFinance
+              rows={rows}
+              busy={busy}
+              loading={loading}
+              error={error}
+              refresh={() => load("Finance")}
+              settle={settle}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  if (section === "Admins")
     return (
       <div className="ad-shell">
         <AdminSidebar
@@ -448,10 +542,29 @@ export default function AdminPortal() {
               {error} <button onClick={() => load(section)}>Retry</button>
             </div>
           )}
-          {success && <div className="ad-success ad-feedback" role="status">{success}<button aria-label="Dismiss message" onClick={()=>setSuccess("")}>×</button></div>}
+          {success && (
+            <div className="ad-success ad-feedback" role="status">
+              {success}
+              <button
+                aria-label="Dismiss message"
+                onClick={() => setSuccess("")}
+              >
+                ×
+              </button>
+            </div>
+          )}
           {section === "Dashboard" ? (
             <>
-              <AdminDashboard stats={stats} queueCount={queueCount} user={user} route={route} money={money} busy={busy} loading={loading} refresh={()=>load("Dashboard")}/>
+              <AdminDashboard
+                stats={stats}
+                queueCount={queueCount}
+                user={user}
+                route={route}
+                money={money}
+                busy={busy}
+                loading={loading}
+                refresh={() => load("Dashboard")}
+              />
               <div className="ad-panel">
                 <div className="ad-panel-title">
                   <h2>Recent bookings</h2>
@@ -472,22 +585,80 @@ export default function AdminPortal() {
             </>
           ) : (
             <div className="ad-panel">
-              {section === "Bookings" && <div className="ad-booking-queue" aria-label="Booking action queues">
-                {[
-                  ["ALL", "All bookings"], ["PENDING", "To confirm"],
-                  ["CONFIRMED", "To assign"], ["AWAITING_RATING", "Awaiting rating"],
-                  ["READY_TO_SETTLE", "Ready to close"],
-                ].map(([key,label]) => <button key={key} className={"ad-queue-chip" + (filter === key ? " active" : "")}
-                    aria-pressed={filter === key} disabled={busy || loading}
-                    onClick={() => {setFilter(key); setPage(1);}}>
-                    {label}<strong>{queueCount(key)}</strong>
-                </button>)}
-              </div>}
+              {section === "Bookings" && (
+                <div
+                  className="ad-booking-queue"
+                  aria-label="Booking action queues"
+                >
+                  {[
+                    ["ALL", "All bookings"],
+                    ["PENDING", "To confirm"],
+                    ["CONFIRMED", "To assign"],
+                    ["AWAITING_RATING", "Awaiting rating"],
+                    ["READY_TO_SETTLE", "Ready to close"],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      className={
+                        "ad-queue-chip" + (filter === key ? " active" : "")
+                      }
+                      aria-pressed={filter === key}
+                      disabled={busy || loading}
+                      onClick={() => {
+                        setFilter(key);
+                        setPage(1);
+                      }}
+                    >
+                      {label}
+                      <strong>{queueCount(key)}</strong>
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="ad-toolbar">
-                <div className="ad-search"><input aria-label={"Search "+section.toLowerCase()} value={search} onChange={(e)=>{setSearch(e.target.value);setPage(1)}} placeholder={"Search "+section.toLowerCase()+"…"}/></div>
-                {filterOptions && <select aria-label="Filter by status" value={filter} onChange={e=>{setFilter(e.target.value);setPage(1)}}>{filterOptions.map(s=><option key={s} value={s}>{section === "Bookings" ? bookingFilters.find(([key]) => key === s)?.[1] : s==="ALL"?"All statuses":s.replaceAll("_"," ").toLowerCase().replace(/^./,c=>c.toUpperCase())}</option>)}</select>}
-                <span className="ad-result-count">{loading?"Loading…":visible.length+" records"}</span>
-                <button onClick={()=>load(section)} disabled={loading||busy}><AdminIcon name="refresh" size={15}/> Refresh</button>
+                <div className="ad-search">
+                  <input
+                    aria-label={"Search " + section.toLowerCase()}
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder={"Search " + section.toLowerCase() + "…"}
+                  />
+                </div>
+                {filterOptions && (
+                  <select
+                    aria-label="Filter by status"
+                    value={filter}
+                    onChange={(e) => {
+                      setFilter(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    {filterOptions.map((s) => (
+                      <option key={s} value={s}>
+                        {section === "Bookings"
+                          ? bookingFilters.find(([key]) => key === s)?.[1]
+                          : s === "ALL"
+                            ? "All statuses"
+                            : s
+                                .replaceAll("_", " ")
+                                .toLowerCase()
+                                .replace(/^./, (c) => c.toUpperCase())}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <span className="ad-result-count">
+                  {loading ? "Loading…" : visible.length + " records"}
+                </span>
+                <button
+                  onClick={() => load(section)}
+                  disabled={loading || busy}
+                >
+                  <AdminIcon name="refresh" size={15} /> Refresh
+                </button>
               </div>
               {section === "Bookings" ? (
                 <AdminBookingTable
@@ -576,13 +747,31 @@ export default function AdminPortal() {
                               <td>{r.email}</td>
                               <td>{r.phone}</td>
                               <td>{r.category_name}</td>
-                              <td><span className={"ad-status "+(r.active?"active":"inactive")}>{r.active?"Active":"Inactive"}</span></td>
+                              <td>
+                                <span
+                                  className={
+                                    "ad-status " +
+                                    (r.active ? "active" : "inactive")
+                                  }
+                                >
+                                  {r.active ? "Active" : "Inactive"}
+                                </span>
+                              </td>
                             </>
                           ) : section === "Customers" ? (
                             <>
                               <td>{r.email}</td>
                               <td>{r.booking_count}</td>
-                              <td><span className={"ad-status "+(r.active?"active":"inactive")}>{r.active?"Active":"Inactive"}</span></td>
+                              <td>
+                                <span
+                                  className={
+                                    "ad-status " +
+                                    (r.active ? "active" : "inactive")
+                                  }
+                                >
+                                  {r.active ? "Active" : "Inactive"}
+                                </span>
+                              </td>
                             </>
                           ) : section === "Services" ? (
                             <>
@@ -590,7 +779,16 @@ export default function AdminPortal() {
                               <td>{money(r.price)}</td>
                               <td>{r.commission_percent}%</td>
                               <td>{r.duration_minutes} min</td>
-                              <td><span className={"ad-status "+(r.active?"active":"draft")}>{r.active?"Published":"Draft"}</span></td>
+                              <td>
+                                <span
+                                  className={
+                                    "ad-status " +
+                                    (r.active ? "active" : "draft")
+                                  }
+                                >
+                                  {r.active ? "Published" : "Draft"}
+                                </span>
+                              </td>
                               <td>
                                 <button onClick={() => setEdit({ ...r })}>
                                   Edit
@@ -618,14 +816,27 @@ export default function AdminPortal() {
                   )}
                 </div>
               )}
-              {!loading&&<AdminPagination total={visible.length} page={currentPage} pageSize={pageSize} setPage={setPage} setPageSize={setPageSize}/>}
+              {!loading && (
+                <AdminPagination
+                  total={visible.length}
+                  page={currentPage}
+                  pageSize={pageSize}
+                  setPage={setPage}
+                  setPageSize={setPageSize}
+                />
+              )}
             </div>
           )}
         </div>
       </div>
       {edit && fields[section] && (
         <div className="ad-overlay">
-          <div className="ad-edit" role="dialog" aria-modal="true" aria-label={edit.id?"Edit record":"Add record"}>
+          <div
+            className="ad-edit"
+            role="dialog"
+            aria-modal="true"
+            aria-label={edit.id ? "Edit record" : "Add record"}
+          >
             <h2>
               {edit.id ? "Edit" : "Add"}{" "}
               {section === "Services" ? "service" : "category"}
@@ -659,7 +870,7 @@ export default function AdminPortal() {
                     />
                   ) : ["description", "specifications"].includes(key) ? (
                     <textarea
-                      required={key==="description"}
+                      required={key === "description"}
                       value={edit[key]}
                       onChange={(e) =>
                         setEdit({ ...edit, [key]: e.target.value })
@@ -700,7 +911,11 @@ export default function AdminPortal() {
               ))}
               {error && <div className="ad-error">{error}</div>}
               <div className="ad-edit-actions">
-                <button type="button" disabled={busy} onClick={() => setEdit(null)}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setEdit(null)}
+                >
                   Close
                 </button>
                 <button className="ad-primary" disabled={busy}>

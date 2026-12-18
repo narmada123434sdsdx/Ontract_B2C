@@ -1,3 +1,4 @@
+
 import { store } from "../redux/store";
 import { clearSession } from "../redux/authActions";
 
@@ -7,7 +8,8 @@ const credentials =
 const sessionEndpoint =
     /^(?:(?:admin|contractor)\/)?session\/$/;
 
-const publicCatalog = /^(categories|services)\/$/;
+const publicCatalog =
+    /^(categories|services|services\/featured|homepage\/banners)\/$/;
 
 
 // Identify the current portal
@@ -75,6 +77,7 @@ function csrfToken() {
 
 
 // Common API request function
+// Supports both JSON and multipart file uploads
 async function request(
     path,
     data,
@@ -82,15 +85,28 @@ async function request(
 ) {
     const headers = {};
 
+    // Detect multipart FormData requests
+    const isFormData =
+        typeof FormData !== "undefined" &&
+        data instanceof FormData;
+
+    // Preserve session verification
     if (expectedSession) {
         headers["X-Ontract-Session"] =
             expectedSession;
     }
 
     if (data !== undefined) {
-        headers["Content-Type"] =
-            "application/json";
 
+        // Set JSON content type only for normal requests.
+        // For FormData, the browser automatically sets
+        // multipart/form-data with the correct boundary.
+        if (!isFormData) {
+            headers["Content-Type"] =
+                "application/json";
+        }
+
+        // CSRF protection for both JSON and file uploads
         headers["X-CSRFToken"] =
             csrfToken() || "";
     }
@@ -106,7 +122,11 @@ async function request(
                 ? {}
                 : {
                     method: "POST",
-                    body: JSON.stringify(data)
+
+                    // Send files directly without JSON conversion
+                    body: isFormData
+                        ? data
+                        : JSON.stringify(data)
                 })
         }
     );
@@ -301,7 +321,7 @@ export default async function api(path, data) {
     }
 
 
-    // Public categories and services
+    // Public categories, services and featured services
     if (publicCatalog.test(path)) {
         return request(path, data);
     }
@@ -359,7 +379,8 @@ export default async function api(path, data) {
             }
 
 
-            // Retry original API request
+            // Retry original API request.
+            // Supports both JSON and FormData requests.
             result = await request(
                 path,
                 data,

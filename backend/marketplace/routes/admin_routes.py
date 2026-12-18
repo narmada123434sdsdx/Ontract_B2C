@@ -7,8 +7,11 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
-from ..models import Service
-from ..serializers import BookingSerializer, CategorySerializer
+from ..serializers import (
+    AdminServiceSerializer,
+    BookingSerializer,
+    CategorySerializer,
+)
 from ..services import account_service, admin_service, booking_service, catalog_service
 from ..services.email_service import notify_successful_login
 from ..services.service_errors import RecordNotFound, WorkflowError
@@ -65,30 +68,6 @@ def admin_admins(request):
     }, status=201)
 
 
-class AdminServiceSerializer(serializers.ModelSerializer):
-    category = serializers.PrimaryKeyRelatedField(queryset=catalog_service.categories_queryset())
-    category_name = serializers.CharField(source="category.name", read_only=True)
-    price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
-    duration_minutes = serializers.IntegerField(min_value=1)
-    commission_percent = serializers.DecimalField(
-        max_digits=5, decimal_places=2, min_value=0, max_value=100, required=False
-    )
-    active = serializers.BooleanField(default=False)
-
-    class Meta:
-        model = Service
-        fields = [
-            "id", "category", "category_name", "name", "description",
-            "specifications", "price", "commission_percent", "duration_minutes", "active",
-        ]
-
-    def create(self, validated_data):
-        return catalog_service.create_service(validated_data)
-
-    def update(self, instance, validated_data):
-        return catalog_service.update_service(instance, validated_data)
-
-
 @api_view(["GET"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_overview(request):
@@ -137,50 +116,141 @@ def admin_customers(request):
     ])
 
 
+# =========================================================
+# ADMIN SERVICE MANAGEMENT
+# =========================================================
+
 @api_view(["GET", "POST"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_services(request):
+
+    context = {"request": request}
+
     if request.method == "GET":
+
         rows = catalog_service.list_admin_services()
-        return Response(AdminServiceSerializer(rows, many=True).data)
-    serializer = AdminServiceSerializer(data=request.data)
+
+        serializer = AdminServiceSerializer(
+            rows,
+            many=True,
+            context=context,
+        )
+
+        return Response(serializer.data)
+
+    serializer = AdminServiceSerializer(
+        data=request.data,
+        context=context,
+    )
+
     serializer.is_valid(raise_exception=True)
-    serializer.save()
+
+    try:
+        serializer.save()
+    except IntegrityError:
+        return Response(
+            {"detail": "Service could not be created due to a database conflict."},
+            status=409,
+        )
+
     return Response(serializer.data, status=201)
 
 
-@api_view(["POST"])
+@api_view(["POST", "PATCH"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_service_update(request, pk):
+
     instance = catalog_service.get_service(pk)
+
     if instance is None:
         raise Http404
-    serializer = AdminServiceSerializer(instance, data=request.data, partial=True)
+
+    serializer = AdminServiceSerializer(
+        instance,
+        data=request.data,
+        partial=True,
+        context={"request": request},
+    )
+
     serializer.is_valid(raise_exception=True)
-    serializer.save()
+
+    try:
+        serializer.save()
+    except IntegrityError:
+        return Response(
+            {"detail": "Service update conflicts with existing data."},
+            status=409,
+        )
+
     return Response(serializer.data)
 
+
+# =========================================================
+# ADMIN CATEGORY MANAGEMENT
+# =========================================================
 
 @api_view(["GET", "POST"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_categories(request):
+
+    context = {"request": request}
+
     if request.method == "GET":
-        return Response(CategorySerializer(catalog_service.list_categories(), many=True).data)
-    serializer = CategorySerializer(data=request.data)
+
+        rows = catalog_service.list_admin_categories()
+
+        serializer = CategorySerializer(
+            rows,
+            many=True,
+            context=context,
+        )
+
+        return Response(serializer.data)
+
+    serializer = CategorySerializer(
+        data=request.data,
+        context=context,
+    )
+
     serializer.is_valid(raise_exception=True)
-    serializer.save()
+
+    try:
+        serializer.save()
+    except IntegrityError:
+        return Response(
+            {"detail": "Category could not be created due to a database conflict."},
+            status=409,
+        )
+
     return Response(serializer.data, status=201)
 
 
-@api_view(["POST"])
+@api_view(["POST", "PATCH"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_category_update(request, pk):
+
     instance = catalog_service.get_category(pk)
+
     if instance is None:
         raise Http404
-    serializer = CategorySerializer(instance, data=request.data, partial=True)
+
+    serializer = CategorySerializer(
+        instance,
+        data=request.data,
+        partial=True,
+        context={"request": request},
+    )
+
     serializer.is_valid(raise_exception=True)
-    serializer.save()
+
+    try:
+        serializer.save()
+    except IntegrityError:
+        return Response(
+            {"detail": "Category update conflicts with existing data."},
+            status=409,
+        )
+
     return Response(serializer.data)
 
 
