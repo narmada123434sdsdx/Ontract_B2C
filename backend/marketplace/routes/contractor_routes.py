@@ -16,11 +16,57 @@ from .request_helpers import portal_session, IsContractor, body, service_error_r
 
 
 class ContractorSignupSerializer(serializers.Serializer):
+
     name = serializers.CharField(max_length=150)
+
     email = serializers.EmailField(max_length=150)
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False
+    )
+
     phone = serializers.RegexField(r"^[0-9]{10}$")
-    category = serializers.PrimaryKeyRelatedField(queryset=catalog_service.categories_queryset())
+
+    category = serializers.PrimaryKeyRelatedField(
+        queryset=catalog_service.categories_queryset(),
+        required=False
+    )
+
+    category_ids = serializers.PrimaryKeyRelatedField(
+        queryset=catalog_service.categories_queryset(),
+        many=True,
+        required=False,
+        allow_empty=False
+    )
+
+    def validate(self, attrs):
+        primary = attrs.get("category")
+        categories = attrs.get("category_ids")
+
+        if categories is None:
+            categories = [primary] if primary else []
+
+        categories = list({
+            c.pk: c for c in categories
+        }.values())
+
+        if not categories:
+            raise serializers.ValidationError({
+                "category_ids": "Select at least one category."
+            })
+
+        if primary and primary.pk not in {
+            c.pk for c in categories
+        }:
+            raise serializers.ValidationError({
+                "category": "Invalid primary category."
+            })
+
+        attrs["category"] = primary or categories[0]
+        attrs["category_ids"] = categories
+
+        return attrs
 
     def create(self, attrs):
         return contractor_service.submit_contractor_application(attrs)

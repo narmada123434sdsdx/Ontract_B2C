@@ -4,40 +4,139 @@ from .models import Booking, Category, Service
 from .services import booking_service, catalog_service
 from .services.service_errors import WorkflowError
 
+
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
         fields = ["id", "name", "icon"]
+
     def create(self, validated_data):
         return catalog_service.create_category(validated_data)
+
     def update(self, instance, validated_data):
         return catalog_service.update_category(instance, validated_data)
+
+
 class ServiceSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
+
     class Meta:
         model = Service
         fields = ["id", "category", "name", "description", "specifications", "price", "duration_minutes"]
 
 
 class BookingSerializer(serializers.ModelSerializer):
-    service_name = serializers.CharField(source="service.name", read_only=True)
-    service = serializers.PrimaryKeyRelatedField(queryset=catalog_service.active_services_queryset())
+
+    booking_reference = serializers.CharField(read_only=True)
+    order_id = serializers.IntegerField(read_only=True, allow_null=True)
+    order_reference = serializers.CharField(read_only=True, allow_null=True)
+    booked_duration_minutes = serializers.IntegerField(read_only=True, allow_null=True)
+    duration_minutes = serializers.SerializerMethodField()
+
+    service_name = serializers.CharField(
+        source="service.name",
+        read_only=True
+    )
+
+    service = serializers.PrimaryKeyRelatedField(
+        queryset=catalog_service.active_services_queryset()
+    )
+
     payment_status = serializers.SerializerMethodField()
     settlement_status = serializers.SerializerMethodField()
     rating = serializers.SerializerMethodField()
-    def get_payment_status(self, b): return "DEMO_PAID" if hasattr(b, "payment") else "UNPAID"
-    def get_settlement_status(self, b): return "DEMO_SETTLED" if hasattr(b, "settlement") else "PENDING"
-    def get_rating(self, b): return b.review.rating if hasattr(b, "review") else None
+    receipt = serializers.SerializerMethodField()
+
     phone = serializers.RegexField(r"^[0-9]{10}$")
+
+    def get_duration_minutes(self, b):
+        return b.booked_duration_minutes or b.service.duration_minutes
+
+    def get_payment_status(self, b):
+        return "DEMO_PAID" if hasattr(b, "payment") else "UNPAID"
+
+    def get_settlement_status(self, b):
+        return "DEMO_SETTLED" if hasattr(b, "settlement") else "PENDING"
+
+    def get_rating(self, b):
+        return b.review.rating if hasattr(b, "review") else None
+
+    def get_receipt(self, b):
+
+        payment = getattr(b, "payment", None)
+
+        if (
+            b.status not in (
+                Booking.Status.PAID,
+                Booking.Status.COMPLETED
+            )
+            or payment is None
+            or payment.mode != "DEMO"
+        ):
+            return None
+
+        return {
+            "reference": str(payment.reference),
+            "mode": payment.mode,
+            "amount": str(payment.amount),
+            "paid_at": payment.created_at.isoformat(),
+            "customer_name": str(b.customer),
+        }
+
     class Meta:
         model = Booking
-        fields = ["id", "service", "service_name", "price", "scheduled_date", "scheduled_time", "address", "phone", "status", "created_at", "specifications", "commission_percent", "commission_amount", "provider_amount", "payment_status", "settlement_status", "rating"]
-        read_only_fields = ["id", "price", "status", "created_at", "specifications", "commission_percent", "commission_amount", "provider_amount"]
+
+        fields = [
+            "id",
+            "booking_reference",
+            "order_id",
+            "order_reference",
+            "service",
+            "service_name",
+            "price",
+            "scheduled_date",
+            "scheduled_time",
+            "booked_duration_minutes",
+            "duration_minutes",
+            "address",
+            "phone",
+            "status",
+            "created_at",
+            "specifications",
+            "commission_percent",
+            "commission_amount",
+            "provider_amount",
+            "payment_status",
+            "settlement_status",
+            "rating",
+            "receipt",
+        ]
+
+        read_only_fields = [
+            "id",
+            "booking_reference",
+            "order_id",
+            "order_reference",
+            "booked_duration_minutes",
+            "duration_minutes",
+            "price",
+            "status",
+            "created_at",
+            "specifications",
+            "commission_percent",
+            "commission_amount",
+            "provider_amount",
+            "receipt",
+        ]
+
     def validate(self, attrs):
         try:
             booking_service.validate_booking(attrs)
+
         except WorkflowError as error:
             raise serializers.ValidationError(error.detail)
+
         return attrs
+
     def create(self, validated_data):
         return booking_service.create_booking(validated_data)

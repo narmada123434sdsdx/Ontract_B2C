@@ -14,6 +14,7 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminUsers from "./pages/AdminUsers";
 import ContractorApplications from "./pages/ContractorApplications";
 import AdminFinance from "./components/AdminFinance";
+import ContractorCategoriesEditor from "./components/ContractorCategoriesEditor";
 const money = (v) => "₹" + Number(v).toLocaleString("en-IN");
 const sections = [
   "Dashboard",
@@ -575,7 +576,12 @@ export default function AdminPortal() {
                             <>
                               <td>{r.email}</td>
                               <td>{r.phone}</td>
-                              <td>{r.category_name}</td>
+                              <td>
+    <ContractorCategoriesEditor
+        contractor={r}
+        onSaved={() => load("Contractors")}
+    />
+</td>
                               <td><span className={"ad-status "+(r.active?"active":"inactive")}>{r.active?"Active":"Inactive"}</span></td>
                             </>
                           ) : section === "Customers" ? (

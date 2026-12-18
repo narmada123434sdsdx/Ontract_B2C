@@ -2,6 +2,7 @@ from datetime import datetime, time
 
 from django.db import transaction
 from django.utils import timezone
+from . import availability_service
 
 from ..repositories import booking_repository
 from ..models import Booking
@@ -13,19 +14,31 @@ def customer_bookings(customer):
 
 
 def create_booking(validated_data):
-    return booking_repository.create_booking(validated_data)
+
+    service = validated_data["service"]
+
+    availability_service.assert_service_available(
+        service,
+        validated_data["scheduled_date"],
+        validated_data["scheduled_time"]
+    )
+
+    return booking_repository.create_booking(
+        validated_data
+    )
 
 
 def validate_booking(attrs):
-    moment = timezone.make_aware(
-        datetime.combine(attrs["scheduled_date"], attrs["scheduled_time"])
+    availability_service.validate_slot(
+        attrs["scheduled_date"],
+        attrs["scheduled_time"],
+        attrs["service"].duration_minutes
     )
-    if moment <= timezone.now():
-        raise WorkflowError("Choose a future date and time.")
-    if attrs["scheduled_time"] not in [time(hour) for hour in range(9, 19)]:
-        raise WorkflowError("Choose an hourly slot from 9 AM to 6 PM.")
+
     if len(attrs["address"].strip()) < 10:
-        raise WorkflowError("Enter a complete service address.")
+        raise WorkflowError(
+            "Enter a complete service address."
+        )
 
 
 def cancel_booking(pk, customer):
