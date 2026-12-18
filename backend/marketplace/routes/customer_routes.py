@@ -224,13 +224,11 @@ def featured_services(request):
 @api_view(["GET", "POST"])
 @permission_classes([IsCustomer])
 def bookings(request):
-
     customer = customer_service.customer_profile(
         request.user
     )
 
     if request.method == "GET":
-
         rows = customer_service.customer_bookings(
             customer
         )
@@ -246,13 +244,17 @@ def bookings(request):
         data=request.data
     )
 
-    serializer.is_valid(
-        raise_exception=True
-    )
+    try:
+        serializer.is_valid(
+            raise_exception=True
+        )
 
-    serializer.save(
-        customer=customer
-    )
+        serializer.save(
+            customer=customer
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
 
     return Response(
         serializer.data,

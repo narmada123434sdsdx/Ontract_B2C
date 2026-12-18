@@ -3,8 +3,8 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
-from .jwt_sessions import ACCESS_COOKIE, REFRESH_COOKIE
-from .models import Category, Service, Booking, Customer, AdminProfile
+from .jwt_sessions import ACCESS_COOKIE, REFRESH_COOKIE, cookie_name
+from .models import Category, Service, Booking, Customer, AdminProfile, Contractor
 
 class MarketplaceTests(TestCase):
     def setUp(self):
@@ -15,7 +15,19 @@ class MarketplaceTests(TestCase):
     def post(self, path, data, client=None):
         c = client or self.client
         return c.post(path, json.dumps(data), content_type="application/json", HTTP_X_CSRFTOKEN=c.cookies["csrftoken"].value)
+    def create_available_contractor(self):
+        user = get_user_model().objects.create_user(
+            username="available-contractor@example.com",
+            email="available-contractor@example.com",
+        )
+        return Contractor.objects.create(
+            user=user,
+            category=self.service.category,
+            phone="9876543210",
+        )
+
     def test_customer_flow_and_ownership(self):
+        self.create_available_contractor()
         self.assertEqual(self.client.get("/api/services/").status_code, 200)
         self.assertEqual(self.client.get("/api/bookings/").status_code, 401)
         self.assertEqual(self.post("/api/register/", {"name":"Demo","email":"demo@example.com","password":"Useful!Pass4589"}).status_code, 201)
@@ -36,6 +48,7 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.post(f"/api/bookings/{pk}/cancel/",{}).status_code,200)
         self.assertEqual(Booking.objects.get(pk=pk).status,"CANCELLED")
     def test_booking_price_commission_snapshot(self):
+        self.create_available_contractor()
         self.service.commission_percent=20
         self.service.specifications="Clean filter"
         self.service.save()
@@ -70,7 +83,7 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.post("/api/login/", {"email": customer.email, "password": "Customer!4589"}).status_code, 200)
         self.assertIsNone(self.client.get("/api/admin/session/").json()["user"])
         for section in ("overview","bookings","customers","services","categories","admins"):
-            self.assertEqual(self.client.get("/api/admin/"+section+"/").status_code,403)
+            self.assertEqual(self.client.get("/api/admin/"+section+"/").status_code,401)
         self.assertEqual(self.post("/api/admin/login/", {"username":"customer","password":"Customer!4589"}).status_code,403)
         self.assertEqual(self.post("/api/admin/login/", {"username":"Narmada","password":"Admin!Pass4589"}).status_code,200)
         self.assertEqual(self.client.get("/api/admin/overview/").json()["pending"],1)
@@ -137,8 +150,12 @@ class MarketplaceTests(TestCase):
             "password": data["password"],
         }, second_client)
         self.assertEqual(login.status_code, 200, login.content)
-        self.assertTrue(login.cookies[ACCESS_COOKIE]["httponly"])
-        self.assertTrue(login.cookies[REFRESH_COOKIE]["httponly"])
+        self.assertTrue(
+            login.cookies[cookie_name("admin", "access")]["httponly"]
+        )
+        self.assertTrue(
+            login.cookies[cookie_name("admin", "refresh")]["httponly"]
+        )
         self.assertEqual(second_client.get("/api/admin/overview/").status_code, 200)
 
     def test_contractor_signup_requires_admin_approval(self):
@@ -202,7 +219,12 @@ class MarketplaceTests(TestCase):
             "password": application_data["password"],
         }, approved_client)
         self.assertEqual(login.status_code, 200, login.content)
-        self.assertTrue(login.cookies[ACCESS_COOKIE]["httponly"])
+        self.assertTrue(
+            login.cookies[cookie_name("contractor", "access")]["httponly"]
+        )
+        self.assertTrue(
+            login.cookies[cookie_name("contractor", "refresh")]["httponly"]
+        )
         self.assertEqual(approved_client.get("/api/contractor/jobs/").status_code, 200)
         self.assertEqual(self.post(
             f"/api/admin/contractor-applications/{application_id}/review/",
@@ -279,13 +301,32 @@ class MarketplaceTests(TestCase):
         action=f"/api/contractor/jobs/{b.pk}/action/"
         self.assertEqual(worker.get("/api/contractor/jobs/").json(),[])
         self.assertEqual(self.post(action,{"action":"accept"},worker).status_code,404)
-        self.assertEqual(worker.get("/api/bookings/").status_code,403)
-        self.assertEqual(worker.get("/api/admin/overview/").status_code,403)
+        self.assertEqual(worker.get("/api/bookings/").status_code,401)
+        self.assertEqual(worker.get("/api/admin/overview/").status_code,401)
         self.assertEqual(self.post("/api/contractor/login/",{"email":"partner1@example.com","password":"Cloud!River4589"},worker).status_code,200)
         self.assertEqual(len(worker.get("/api/contractor/jobs/").json()),1)
         self.assertEqual(self.post(action,{"action":"reject"},worker).status_code,200)
         self.assertEqual(worker.get("/api/contractor/jobs/").json(),[])
         self.assertEqual(self.post(assign,{}).status_code,200)
+
+        b.refresh_from_db()
+        self.assertEqual(b.contractor_id, c2)
+
+        # Rejected contractor cannot access the reassigned job.
+        self.assertEqual(
+            self.post(action, {"action": "accept"}, worker).status_code,
+            404,
+        )
+
+        self.assertEqual(self.post(
+            "/api/contractor/login/",
+            {
+                "email": "partner2@example.com",
+                "password": "Cloud!River4589",
+            },
+            worker,
+        ).status_code, 200)
+
         self.assertEqual(self.post(action,{"action":"complete"},worker).status_code,400)
         self.assertEqual(self.post(action,{"action":"accept"},worker).json()["status"],"IN_PROGRESS")
         self.assertEqual(self.post(action,{"action":"complete"},worker).json()["status"],"SERVICE_COMPLETED")
@@ -312,7 +353,7 @@ class MarketplaceTests(TestCase):
         stats = self.client.get("/api/admin/overview/").json()
         self.assertEqual(float(stats["demo_payments"]), 500.0)
         self.assertEqual(float(stats["demo_commission"]), 100.0)
-        self.assertEqual(buyer.get("/api/contractor/jobs/").status_code,403)
+        self.assertEqual(buyer.get("/api/contractor/jobs/").status_code,401)
 
 
     @override_settings(JWT_ACCESS_SECONDS=0)
@@ -385,7 +426,11 @@ class MarketplaceTests(TestCase):
             self.assertNotIn(password, message.body)
             self.assertIn("Date and time:", message.body)
             with self.captureOnCommitCallbacks(execute=True):
-                self.assertEqual(self.post("/api/refresh/", {}, client).status_code, 200)
+                refresh_path = path.replace("/login/", "/refresh/")
+                self.assertEqual(
+                    self.post(refresh_path, {}, client).status_code,
+                    200,
+                )
             self.assertEqual(len(mail.outbox), 1)
 
     @override_settings(LOGIN_EMAIL_ENABLED=True)
@@ -396,5 +441,5 @@ class MarketplaceTests(TestCase):
             with self.captureOnCommitCallbacks(execute=True):
                 response = self.post("/api/admin/login/", {"username":admin.username, "password":"Strong!Admin4589"})
         self.assertEqual(response.status_code, 200)
-        self.assertIn(ACCESS_COOKIE, response.cookies)
+        self.assertIn(cookie_name("admin", "access"), response.cookies)
         self.assertEqual(self.client.get("/api/admin/overview/").status_code, 200)
