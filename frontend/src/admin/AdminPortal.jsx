@@ -11,7 +11,6 @@ import AdminDashboard from "./components/AdminDashboard";
 import AdminPagination from "./components/AdminPagination";
 import AdminIcon from "./components/AdminIcon";
 import AdminFinance from "./components/AdminFinance";
-import ContractorCategoriesEditor from "./components/ContractorCategoriesEditor";
 
 import {
   bookingFilters,
@@ -21,6 +20,7 @@ import {
 import AdminLogin from "./pages/AdminLogin";
 import AdminUsers from "./pages/AdminUsers";
 import ContractorApplications from "./pages/ContractorApplications";
+import ContractorManagement from "./pages/ContractorManagement";
 import AdminCategories from "./pages/AdminCategories";
 import AdminServices from "./pages/AdminServices";
 import AdminHomepage from "./pages/AdminHomepage";
@@ -129,7 +129,7 @@ export default function AdminPortal() {
   function load(s) {
     const version = ++requestVersion.current;
 
-    if (["Admins", "Applications", "Homepage"].includes(s)) {
+    if (["Admins", "Applications", "Homepage", "Contractors"].includes(s)) {
       setRows([]);
       setLoading(false);
       return Promise.resolve();
@@ -434,7 +434,7 @@ export default function AdminPortal() {
   const filterOptions =
     section === "Bookings"
       ? bookingFilters.map(([key]) => key)
-      : ["Customers", "Contractors"].includes(section)
+      : section === "Customers"
         ? ["ALL", "ACTIVE", "INACTIVE"]
         : section === "Services"
           ? ["ALL", "PUBLISHED", "DRAFT"]
@@ -511,6 +511,14 @@ export default function AdminPortal() {
 
   if (section === "Homepage") {
     return renderLayout(<AdminHomepage />);
+  }
+
+  // =======================================================
+  // CONTRACTOR MANAGEMENT
+  // =======================================================
+
+  if (section === "Contractors") {
+    return renderLayout(<ContractorManagement route={route} />);
   }
 
   // =======================================================
@@ -619,7 +627,7 @@ export default function AdminPortal() {
   }
 
   // =======================================================
-  // DASHBOARD, BOOKINGS, CUSTOMERS AND CONTRACTORS
+  // DASHBOARD, BOOKINGS AND CUSTOMERS
   // =======================================================
 
   return renderLayout(
@@ -633,9 +641,7 @@ export default function AdminPortal() {
           <p>
             {section === "Dashboard"
               ? "Monitor your home services business in one place."
-              : section === "Contractors"
-                ? "Manage approved contractors. New registrations are reviewed in Applications."
-                : "Manage " + section.toLowerCase() + " in your marketplace."}
+              : "Manage " + section.toLowerCase() + " in your marketplace."}
           </p>
         </div>
       </div>
@@ -778,10 +784,7 @@ export default function AdminPortal() {
               <table className="ad-table">
                 <thead>
                   <tr>
-                    {(section === "Contractors"
-                      ? ["Name", "Email", "Phone", "Categories", "Account"]
-                      : ["Name", "Email", "Bookings", "Account"]
-                    ).map((h) => (
+                    {["Name", "Email", "Bookings", "Account"].map((h) => (
                       <th key={h}>{h}</th>
                     ))}
                   </tr>
@@ -796,20 +799,7 @@ export default function AdminPortal() {
 
                       <td>{r.email}</td>
 
-                      {section === "Contractors" ? (
-                        <>
-                          <td>{r.phone}</td>
-
-                          <td>
-                            <ContractorCategoriesEditor
-                              contractor={r}
-                              onSaved={() => load("Contractors")}
-                            />
-                          </td>
-                        </>
-                      ) : (
-                        <td>{r.booking_count}</td>
-                      )}
+                      <td>{r.booking_count}</td>
 
                       <td>
                         <span

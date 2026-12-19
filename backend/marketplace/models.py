@@ -212,7 +212,7 @@ class HomepageBanner(models.Model):
 
         constraints = [
             models.CheckConstraint(
-                condition=(
+                check=(
                     models.Q(category__isnull=True)
                     | models.Q(service__isnull=True)
                 ),
@@ -220,7 +220,7 @@ class HomepageBanner(models.Model):
             ),
 
             models.CheckConstraint(
-                condition=(
+                check=(
                     models.Q(starts_at__isnull=True)
                     | models.Q(ends_at__isnull=True)
                     | models.Q(
