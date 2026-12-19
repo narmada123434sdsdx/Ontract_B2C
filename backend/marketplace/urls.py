@@ -8,7 +8,9 @@ from .routes import (
     customer_routes,
     homepage_routes,
     payment_routes,
+    contractor_management_routes,
 )
+
 
 # CUSTOMER API ROUTES
 urlpatterns = [
@@ -26,6 +28,7 @@ urlpatterns = [
     path("bookings/cart/", cart_routes.checkout_cart),
 ]
 
+
 # ADMIN API ROUTES
 urlpatterns += [
     path("admin/session/", admin_routes.admin_session),
@@ -34,22 +37,81 @@ urlpatterns += [
     path("admin/logout/", customer_routes.sign_out),
     path("admin/admins/", admin_routes.admin_admins),
     path("admin/overview/", admin_routes.admin_overview),
+
+    # Booking management
     path("admin/bookings/", admin_routes.admin_bookings),
-    path("admin/bookings/<int:pk>/status/", admin_routes.admin_booking_status),
-    path("admin/bookings/<int:pk>/available-contractors/", availability_routes.available_contractors),
-    path("admin/bookings/<int:pk>/assign/", admin_routes.admin_assign),
+    path(
+        "admin/bookings/<int:pk>/status/",
+        admin_routes.admin_booking_status,
+    ),
+    path(
+        "admin/bookings/<int:pk>/available-contractors/",
+        availability_routes.available_contractors,
+    ),
+    path(
+        "admin/bookings/<int:pk>/assign/",
+        admin_routes.admin_assign,
+    ),
+
+    # Customer management
     path("admin/customers/", admin_routes.admin_customers),
+
+    # Service management
     path("admin/services/", admin_routes.admin_services),
-    path("admin/services/<int:pk>/", admin_routes.admin_service_update),
+    path(
+        "admin/services/<int:pk>/",
+        admin_routes.admin_service_update,
+    ),
+
+    # Category management
     path("admin/categories/", admin_routes.admin_categories),
-    path("admin/categories/<int:pk>/", admin_routes.admin_category_update),
+    path(
+        "admin/categories/<int:pk>/",
+        admin_routes.admin_category_update,
+    ),
+
+    # Existing contractor routes
     path("admin/contractors/", admin_routes.admin_contractors),
-    path("admin/contractors/<int:pk>/categories/", admin_routes.admin_contractor_categories),
-    path("admin/contractor-applications/", admin_routes.admin_contractor_applications),
-    path("admin/contractor-applications/<int:pk>/review/", admin_routes.admin_review_contractor_application),
-    path("admin/bookings/<int:pk>/settle-demo/", payment_routes.demo_settlement),
+    path(
+        "admin/contractors/<int:pk>/categories/",
+        admin_routes.admin_contractor_categories,
+    ),
+
+    # Contractor applications
+    path(
+        "admin/contractor-applications/",
+        admin_routes.admin_contractor_applications,
+    ),
+    path(
+        "admin/contractor-applications/<int:pk>/review/",
+        admin_routes.admin_review_contractor_application,
+    ),
+
+    # Finance management
+    path(
+        "admin/bookings/<int:pk>/settle-demo/",
+        payment_routes.demo_settlement,
+    ),
     path("admin/finance/", admin_routes.admin_finance),
 ]
+
+
+# NEW CONTRACTOR MANAGEMENT API ROUTES
+urlpatterns += [
+    path(
+        "admin/contractor-management/",
+        contractor_management_routes.contractor_management,
+    ),
+    path(
+        "admin/contractor-management/<int:pk>/",
+        contractor_management_routes.contractor_management_detail,
+    ),
+    path(
+        "admin/contractor-management/<int:pk>/status/",
+        contractor_management_routes.contractor_management_status,
+    ),
+]
+
 
 # CONTRACTOR API ROUTES
 urlpatterns += [
@@ -59,8 +121,12 @@ urlpatterns += [
     path("contractor/refresh/", customer_routes.refresh),
     path("contractor/logout/", customer_routes.sign_out),
     path("contractor/jobs/", contractor_routes.contractor_jobs),
-    path("contractor/jobs/<int:pk>/action/", contractor_routes.contractor_action),
+    path(
+        "contractor/jobs/<int:pk>/action/",
+        contractor_routes.contractor_action,
+    ),
 ]
+
 
 # PAYMENT AND REVIEW API ROUTES
 urlpatterns += [
@@ -68,9 +134,19 @@ urlpatterns += [
     path("bookings/<int:pk>/review/", payment_routes.review_booking),
 ]
 
+
 # HOMEPAGE BANNER API ROUTES
 urlpatterns += [
-    path("homepage/banners/", homepage_routes.customer_homepage_banners),
-    path("admin/homepage/banners/", homepage_routes.admin_homepage_banners),
-    path("admin/homepage/banners/<int:pk>/", homepage_routes.admin_homepage_banner_detail),
+    path(
+        "homepage/banners/",
+        homepage_routes.customer_homepage_banners,
+    ),
+    path(
+        "admin/homepage/banners/",
+        homepage_routes.admin_homepage_banners,
+    ),
+    path(
+        "admin/homepage/banners/<int:pk>/",
+        homepage_routes.admin_homepage_banner_detail,
+    ),
 ]

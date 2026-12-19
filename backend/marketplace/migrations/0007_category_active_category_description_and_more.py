@@ -68,7 +68,25 @@ class Migration(migrations.Migration):
             options={
                 'ordering': ['display_order', 'id'],
                 'indexes': [models.Index(fields=['placement', 'is_active', 'display_order'], name='homepage_banner_lookup_idx')],
-                'constraints': [models.CheckConstraint(condition=models.Q(('category__isnull', True), ('service__isnull', True), _connector='OR'), name='banner_single_target'), models.CheckConstraint(condition=models.Q(('starts_at__isnull', True), ('ends_at__isnull', True), ('ends_at__gt', models.F('starts_at')), _connector='OR'), name='banner_valid_schedule')],
+          'constraints': [
+                models.CheckConstraint(
+                    check=models.Q(
+                        ('category__isnull', True),
+                        ('service__isnull', True),
+                        _connector='OR'
+                    ),
+                    name='banner_single_target'
+                ),
+                models.CheckConstraint(
+                    check=models.Q(
+                        ('starts_at__isnull', True),
+                        ('ends_at__isnull', True),
+                        ('ends_at__gt', models.F('starts_at')),
+                        _connector='OR'
+                    ),
+                    name='banner_valid_schedule'
+                )
+            ],
             },
         ),
     ]

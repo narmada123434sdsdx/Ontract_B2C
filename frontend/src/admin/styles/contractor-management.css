@@ -1,0 +1,233 @@
+/* Isolated Contractor Management theme. Existing portal shell is unchanged. */
+.cm-page {
+    --cm-ink: #183c34;
+    --cm-green: #075b4b;
+    --cm-muted: #637a71;
+    --cm-border: #dfe9e2;
+    --cm-soft: #f2f7f4;
+    color: var(--cm-ink);
+    min-width: 0;
+}
+.admin-portal .cm-page .cm-heading { margin-bottom: 22px; gap: 16px; align-items: flex-end; }
+.admin-portal .cm-page .cm-heading h1 { margin-top: 0; }
+.cm-heading-actions { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+.admin-portal .ad-shell .cm-heading-actions button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    white-space: nowrap; min-height: 41px; font-size: 12px;
+}
+.cm-plus { font-size: 20px; line-height: .9; font-weight: 400; }
+
+/* Status overview */
+.cm-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 21px; }
+.admin-portal .ad-shell .cm-metric {
+    display: flex; flex-direction: column; justify-content: space-between;
+    text-align: left; gap: 10px; padding: 16px; min-height: 105px;
+    background: #fff; color: var(--cm-ink); border: 1px solid var(--cm-border);
+    border-radius: 13px; box-shadow: 0 2px 6px #153e3107;
+    transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.admin-portal .ad-shell .cm-metric:hover { border-color: #a4c6b8; box-shadow: 0 3px 10px #174a3b12; }
+.admin-portal .ad-shell .cm-metric.cm-selected { background: #f0f8f3; border-color: #2e947b; box-shadow: 0 0 0 1px #2e947b inset; }
+.cm-metric-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; }
+.cm-metric-label { font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--cm-muted); }
+.cm-metric strong { font-size: 29px; font-weight: 760; letter-spacing: -.7px; color: var(--cm-ink); line-height: 1; font-variant-numeric: tabular-nums; }
+.cm-metric-icon { width: 35px; height: 35px; flex: 0 0 35px; display: grid; place-items: center; border-radius: 9px; background: #e3efe9; color: #1e6d56; }
+.cm-tone-active .cm-metric-icon { background: #ddf2e5; color: #21754b; }
+.cm-tone-pending .cm-metric-icon { background: #fff0d5; color: #9a641a; }
+.cm-tone-inactive .cm-metric-icon { background: #ebeff0; color: #66777c; }
+
+/* Directory and filters */
+.admin-portal .cm-directory { border-radius: 14px; border-color: var(--cm-border); box-shadow: 0 4px 17px #1a423509; }
+.admin-portal .cm-toolbar {
+    gap: 10px; padding: 16px; align-items: center; background: #fff; border-bottom: 1px solid var(--cm-border);
+}
+.cm-search { flex: 1 1 240px; min-width: 170px; max-width: 380px; }
+.admin-portal .ad-shell .cm-toolbar input, .admin-portal .ad-shell .cm-toolbar select {
+    box-sizing: border-box; min-height: 42px; border-radius: 8px; border-color: #d5e3da;
+    font-size: 13px; padding: 10px 11px; color: var(--cm-ink); background: #fff;
+}
+.admin-portal .ad-shell .cm-toolbar input { width: 100%; min-width: 0; }
+.admin-portal .ad-shell .cm-toolbar input::placeholder { color: #72857d; }
+.admin-portal .ad-shell .cm-toolbar select { flex: 0 1 auto; min-width: 120px; max-width: 185px; }
+.cm-record-count { margin-left: auto; color: var(--cm-muted); font-size: 12px; white-space: nowrap; }
+.admin-portal .ad-shell .cm-toolbar .cm-refresh { min-height: 42px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.cm-directory-scroll { max-width: 100%; overflow-x: auto; }
+.admin-portal .cm-list-table { table-layout: fixed; width: 100%; min-width: 920px; }
+.cm-col-name { width: 16.5%; }
+.cm-col-contact { width: 21%; }
+.cm-col-categories { width: 23%; }
+.cm-col-jobs { width: 10%; }
+.cm-col-account { width: 10%; }
+.cm-col-actions { width: 19.5%; }
+.admin-portal .cm-list-table th {
+    padding: 12px 11px; font-size: 10px; font-weight: 720; letter-spacing: .55px;
+    background: #f0f5f2; color: #526d62; border-bottom: 1px solid var(--cm-border); white-space: nowrap;
+}
+.admin-portal .cm-list-table td { padding: 16px 11px; vertical-align: middle; border-bottom: 1px solid #e9efeb; font-size: 12px; }
+.admin-portal .cm-list-table th:first-child, .admin-portal .cm-list-table td:first-child { padding-left: 16px; }
+.admin-portal .cm-list-table th:last-child, .admin-portal .cm-list-table td:last-child { padding-right: 16px; }
+.admin-portal .cm-list-table tr:nth-child(even) { background: #fafcfb; }
+.admin-portal .cm-list-table tbody tr:hover { background: #f0f8f3; }
+.admin-portal .cm-list-table small { color: var(--cm-muted); font-size: 11px; margin-top: 4px; line-height: 1.4; }
+
+/* Contractor identity, categories, work counts, account state */
+.cm-identity { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.cm-avatar {
+    flex: 0 0 33px; width: 33px; height: 33px; display: grid; place-items: center;
+    font-size: 12px; font-weight: 750; background: #e1efe7; color: #24674e; border-radius: 10px;
+    border: 1px solid #d7e9de;
+}
+.cm-identity-text { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.cm-identity-text strong { font-weight: 720; font-size: 12px; }
+.admin-portal .cm-identity-text small { font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+.cm-contact { overflow-wrap: anywhere; line-height: 1.45; }
+.cm-email { color: #294c42; font-size: 12px; }
+.cm-phone { font-variant-numeric: tabular-nums; }
+.cm-category-list { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; }
+.cm-chip {
+    display: inline-flex; align-items: center; max-width: 100%; font-size: 11px; font-weight: 540;
+    line-height: 1.4; padding: 4px 7px; border: 1px solid #dbece2; background: #eff7f1;
+    color: #2c6753; border-radius: 6px; overflow-wrap: anywhere;
+}
+.cm-job-count { font-size: 18px; font-weight: 750; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+.cm-job-count span { font-size: 11px; font-weight: 500; color: var(--cm-muted); letter-spacing: 0; }
+.admin-portal .cm-jobs small { margin-top: 2px; }
+.cm-account-status {
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    font-size: 11px; font-weight: 700; border-radius: 20px; padding: 5px 8px;
+}
+.cm-status-dot { height: 6px; width: 6px; flex: 0 0 6px; border-radius: 50%; background: currentColor; }
+.cm-active { background: #e3f3e8; color: #227346; }
+.cm-inactive { background: #eef1f1; color: #68777b; }
+
+/* Actions remain direct and individually labelled */
+.cm-row-actions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.admin-portal .ad-shell .cm-row-actions button {
+    padding: 7px 8px; font-size: 11px; border: 1px solid #d5e3db; border-radius: 7px;
+    min-height: 32px; line-height: 1.3; white-space: nowrap; font-weight: 650;
+    transition: background .15s, border-color .15s;
+}
+.admin-portal .ad-shell .cm-row-actions .cm-view-action { background: #eaf5ef; color: #16654e; border-color: #d0e7db; }
+.admin-portal .ad-shell .cm-row-actions .cm-edit-action { background: #fff; color: #285b4c; }
+.admin-portal .ad-shell .cm-row-actions .cm-deactivate { background: #fff; color: #a3443c; border-color: #ead4d0; }
+.admin-portal .ad-shell .cm-row-actions .cm-activate { background: #f1f9ef; color: #276c43; border-color: #d9e9d8; }
+.admin-portal .ad-shell .cm-row-actions button:not(:disabled):hover { background: #e4f2e9; border-color: #9fc6b0; }
+.admin-portal .ad-shell .cm-row-actions .cm-deactivate:not(:disabled):hover { background: #fdf0ee; border-color: #d8aaa4; }
+.admin-portal .cm-directory .ad-pagination { border-top: 1px solid var(--cm-border); }
+.admin-portal .cm-list-table td.cm-empty, .cm-detail-table .cm-empty { padding: 36px 15px; font-size: 13px; text-align: center; color: var(--cm-muted); }
+.cm-page .cm-alert { margin: 0 0 15px; }
+.cm-muted { font-size: 12px; color: var(--cm-muted); }
+
+/* Add/edit form and contractor profile */
+.admin-portal .cm-page .cm-modal { box-sizing: border-box; width: min(590px,100%); max-height: 88vh; overflow: auto; padding: 26px; border: 1px solid #dce8e0; border-radius: 17px; }
+.admin-portal .cm-page .cm-profile { width: min(980px,100%); }
+.cm-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--cm-border); }
+.cm-modal-head h2 { font-size: 21px; letter-spacing: -.4px; }
+.cm-modal-head small { display: block; margin-top: 5px; color: var(--cm-muted); overflow-wrap: anywhere; }
+.cm-form-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.cm-modal input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; }
+.cm-fieldset { border: 1px solid var(--cm-border); background: #f9fcfa; border-radius: 10px; padding: 14px; min-width: 0; margin: 0; }
+.cm-fieldset legend { font-size: 12px; font-weight: 650; padding: 0 5px; }
+.cm-checks { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 4px 0 12px; }
+.cm-checks label { display: flex !important; align-items: center; gap: 8px; font-weight: 500 !important; padding: 8px; border: 1px solid #e0ebe3; background: #fff; border-radius: 7px; overflow-wrap: anywhere; }
+.cm-checks input { accent-color: #075b4b; flex-shrink: 0; }
+.cm-info-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin: 16px 0; }
+.cm-info { background: #f6faf7; border: 1px solid var(--cm-border); border-radius: 10px; padding: 13px; min-width: 0; overflow-wrap: anywhere; }
+.cm-info small { display: block; color: var(--cm-muted); font-size: 11px; margin-bottom: 6px; }
+.cm-info strong { font-size: 14px; }
+.cm-info p { margin: 7px 0 0; }
+.cm-section-title { font-size: 15px; margin: 20px 0 10px; }
+.cm-settlement-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cm-table-wrap { overflow-x: auto; max-width: 100%; }
+.cm-detail-table { min-width: 640px; }
+
+@media (max-width: 1140px) {
+    .admin-portal .cm-page .cm-heading { align-items: flex-start; flex-wrap: wrap; }
+    .cm-metrics { gap: 10px; }
+}
+@media (max-width: 1000px) {
+    .cm-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .cm-toolbar .cm-search { max-width: none; }
+}
+@media (max-width: 650px) {
+    .cm-info-grid { grid-template-columns: 1fr 1fr; }
+    .cm-search { flex-basis: 100%; max-width: none; }
+    .cm-record-count { margin-left: 0; }
+    .cm-toolbar .cm-refresh { margin-left: auto; }
+    .admin-portal .ad-shell .cm-metric { padding: 12px; min-height: 98px; }
+    .cm-metric-icon { width: 31px; height: 31px; flex-basis: 31px; }
+    .cm-metric-label { font-size: 11px; }
+    .cm-metric strong { font-size: 25px; }
+    .admin-portal .cm-page .cm-modal { padding: 17px; }
+}
+@media (max-width: 440px) {
+    .cm-form-fields,.cm-checks,.cm-settlement-grid,.cm-info-grid { grid-template-columns: 1fr; }
+    .cm-heading-actions { width: 100%; }
+    .cm-heading-actions button { flex: 1; }
+    .admin-portal .ad-shell .cm-toolbar select { flex: 1 1 110px; max-width: none; }
+}
+
+/* B2C individual-management directory — column-based search and lifecycle actions. */
+.cm-individual .cm-directory-heading {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 12px; padding: 14px 16px; background: #f0f7f3; border-bottom: 1px solid #dbe9e0;
+}
+.cm-directory-heading h2 { font-size: 16px; letter-spacing: -.2px; margin: 0; color: #1b4b3e; white-space: nowrap; }
+.cm-counts { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.admin-portal .ad-shell .cm-count {
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    padding: 5px 8px; min-height: 30px; background:#fff; font-size: 11px;
+    font-weight: 550; color: #49645a; border: 1px solid #d9e7dd; border-radius: 7px;
+}
+.cm-count strong { font-size: 12px; font-variant-numeric: tabular-nums; color:#184d3b; }
+.admin-portal .ad-shell .cm-count-pending { background:#fff3db; color:#805712; border-color:#efdfb8; }
+.admin-portal .ad-shell .cm-count-pending strong { color:#805712; }
+.admin-portal .ad-shell .cm-count-denied { background:#fff3f1; color:#9d463d; border-color:#f0d8d3; }
+.admin-portal .ad-shell .cm-count-denied strong { color:#9d463d; }
+.admin-portal .ad-shell .cm-count.cm-selected { border-color:#19856b; box-shadow:0 0 0 1px #19856b inset; }
+.admin-portal .ad-shell .cm-count:hover { border-color:#82b9a3; }
+.cm-directory-toolbar {
+    display:flex; justify-content:flex-end; align-items:center; gap:8px; padding:9px 15px;
+    border-bottom:1px solid #e3ebe5; background:white;
+}
+.cm-directory-toolbar .cm-record-count { margin-left:0; margin-right:auto; }
+.admin-portal .ad-shell .cm-directory-toolbar button { display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:6px 10px;font-size:11px; }
+.admin-portal .cm-individual-table { min-width: 890px; table-layout:fixed; }
+.cm-col-fullname { width: 17.5%; }
+.cm-col-email { width: 23.5%; }
+.cm-col-phone { width: 12%; }
+.cm-col-services { width: 11.5%; }
+.cm-col-status { width: 11%; }
+.cm-col-management-actions { width: 15.5%; }
+.cm-col-profile { width: 9%; }
+.admin-portal .cm-individual-table thead th { padding:12px 10px; background:#f5f8f6; font-size:11px; text-transform:none; letter-spacing:.15px; color:#35564a; }
+.admin-portal .cm-individual-table td { padding:12px 10px; }
+.admin-portal .cm-individual-table thead tr.cm-column-filters td { background:white; padding:8px 7px; border-bottom:1px solid #dfe9e2; }
+.admin-portal .cm-individual-table thead tr.cm-column-filters td:first-child { padding-left:14px; }
+.admin-portal .ad-shell .cm-column-filters input,.admin-portal .ad-shell .cm-column-filters select {
+    width:100%; min-width:0; box-sizing:border-box; min-height:33px; padding:7px 8px; border-radius:6px;
+    font-size:11px; margin:0; border-color:#d8e5dc; color:#294e40; background:#fff;
+}
+.admin-portal .cm-individual-table td.cm-phone { font-size:12px; overflow-wrap:anywhere; }
+.admin-portal .ad-shell .cm-services-link {
+    background:transparent; border:0; border-radius:4px; padding:5px 4px; font-size:12px; color:#146e59;
+    text-decoration:underline; text-underline-offset:3px; font-weight:650;
+}
+.admin-portal .ad-shell .cm-services-link:hover { background:#eaf5ee; }
+.admin-portal .ad-shell .cm-profile-link {
+    padding:6px 8px; font-size:11px; white-space:nowrap; background:#fff; color:#275d4c; border:1px solid #c9dfd3;
+    border-radius:6px;
+}
+.admin-portal .ad-shell .cm-profile-link:hover { background:#e9f4ec; border-color:#84b7a0; }
+.cm-pending { background:#ffefcb; color:#8f6116; }
+.cm-denied { background:#fde8e4; color:#a33e35; }
+.admin-portal .ad-shell .cm-row-actions .cm-approve { background:#08734f; color:#fff; border-color:#08734f; }
+.admin-portal .ad-shell .cm-row-actions .cm-approve:not(:disabled):hover { background:#075d43; color:#fff; border-color:#075d43; }
+.admin-portal .ad-shell .cm-row-actions .cm-reject { background:#fff2ef; color:#a13b34; border-color:#ebc7c1; }
+.admin-portal .ad-shell .cm-row-actions .cm-reject:not(:disabled):hover { background:#fbe2dd; border-color:#d69c91; }
+.cm-applicant-info { grid-template-columns:repeat(2,minmax(0,1fr)); }
+@media(max-width:550px) {
+    .cm-individual .cm-directory-heading { align-items:flex-start; flex-direction:column; padding:12px; }
+    .cm-col-profile { width: 9%; }
+    .cm-applicant-info { grid-template-columns:1fr; }
+}
