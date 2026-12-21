@@ -111,3 +111,145 @@
 .customer-portal .primary,.customer-portal .outline{min-height:44px;white-space:normal}
 .customer-portal .categories{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ========================================================
+   CUSTOMER PAYMENT INTERFACE
+   ======================================================== */
+
+.customer-portal .customer-payment-action {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  width: 100%;
+  max-width: 340px;
+  min-width: 0;
+}
+
+.customer-portal .payment-button {
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  transition:
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+
+.customer-portal .payment-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.customer-portal .payment-security-label {
+  color: #64786d;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  white-space: normal;
+}
+
+.customer-portal .payment-feedback {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f0f5f2;
+  border: 1px solid #dce7df;
+  color: #365747;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.customer-portal .payment-feedback-pending {
+  background: #fff8e8;
+  border-color: #ead7a2;
+  color: #805c16;
+}
+
+.customer-portal .payment-feedback-error {
+  background: #fff1f1;
+  border-color: #f1c9c9;
+  color: #a32929;
+}
+
+.customer-portal .payment-feedback-success {
+  background: #edf8ef;
+  border-color: #cce5d0;
+  color: #21643b;
+}
+
+.customer-portal .payment-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid #d5e7da;
+  border-radius: 10px;
+  background: #f2f8f3;
+  color: #285c40;
+  max-width: 340px;
+  overflow-wrap: anywhere;
+}
+
+.customer-portal .payment-summary strong {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.customer-portal .payment-summary small {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.customer-portal .payment-test-notice {
+  padding: 12px;
+  border-radius: 10px;
+  background: #fff8e8;
+  border: 1px solid #ead7a2;
+  color: #805c16;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* TABLET */
+
+@media (max-width: 900px) {
+  .customer-portal .customer-payment-action,
+  .customer-portal .payment-summary {
+    max-width: 100%;
+  }
+}
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+  .customer-portal .customer-payment-action {
+    width: 100%;
+  }
+
+  .customer-portal .customer-payment-action button {
+    width: 100%;
+    min-height: 46px;
+    white-space: normal;
+  }
+
+  .customer-portal .payment-summary {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .customer-portal .payment-feedback {
+    font-size: 12px;
+  }
+
+  .customer-portal .payment-security-label {
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .customer-portal .payment-button {
+    transition: none;
+  }
+}

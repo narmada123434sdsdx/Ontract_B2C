@@ -14,19 +14,9 @@ from django.db import models
 # =========================================================
 
 class Category(models.Model):
-    name = models.CharField(
-        max_length=80,
-        unique=True,
-    )
-
-    icon = models.CharField(
-        max_length=20,
-    )
-
-    description = models.TextField(
-        blank=True,
-        default="",
-    )
+    name = models.CharField(max_length=80, unique=True)
+    icon = models.CharField(max_length=20)
+    description = models.TextField(blank=True, default="")
 
     image = models.ImageField(
         upload_to="catalog/categories/",
@@ -35,13 +25,8 @@ class Category(models.Model):
         default="",
     )
 
-    display_order = models.PositiveIntegerField(
-        default=0,
-    )
-
-    active = models.BooleanField(
-        default=True,
-    )
+    display_order = models.PositiveIntegerField(default=0)
+    active = models.BooleanField(default=True)
 
     def __str__(self):
         return self.name
@@ -58,11 +43,7 @@ class Service(models.Model):
         related_name="services",
     )
 
-    name = models.CharField(
-        max_length=120,
-        unique=True,
-    )
-
+    name = models.CharField(max_length=120, unique=True)
     description = models.TextField()
 
     price = models.DecimalField(
@@ -70,9 +51,7 @@ class Service(models.Model):
         decimal_places=2,
     )
 
-    specifications = models.TextField(
-        blank=True,
-    )
+    specifications = models.TextField(blank=True)
 
     commission_percent = models.DecimalField(
         max_digits=5,
@@ -84,13 +63,8 @@ class Service(models.Model):
         ],
     )
 
-    duration_minutes = models.PositiveIntegerField(
-        default=60,
-    )
-
-    active = models.BooleanField(
-        default=True,
-    )
+    duration_minutes = models.PositiveIntegerField(default=60)
+    active = models.BooleanField(default=True)
 
     image = models.ImageField(
         upload_to="catalog/services/",
@@ -99,13 +73,8 @@ class Service(models.Model):
         default="",
     )
 
-    is_featured = models.BooleanField(
-        default=False,
-    )
-
-    display_order = models.PositiveIntegerField(
-        default=0,
-    )
+    is_featured = models.BooleanField(default=False)
+    display_order = models.PositiveIntegerField(default=0)
 
     def __str__(self):
         return self.name
@@ -121,9 +90,7 @@ class HomepageBanner(models.Model):
         HERO = "HERO", "Homepage hero"
         PROMOTION = "PROMOTION", "Promotional banner"
 
-    title = models.CharField(
-        max_length=150,
-    )
+    title = models.CharField(max_length=150)
 
     subtitle = models.CharField(
         max_length=300,
@@ -170,31 +137,14 @@ class HomepageBanner(models.Model):
         default="",
     )
 
-    display_order = models.PositiveIntegerField(
-        default=0,
-    )
+    display_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=False)
 
-    is_active = models.BooleanField(
-        default=False,
-    )
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
 
-    starts_at = models.DateTimeField(
-        null=True,
-        blank=True,
-    )
-
-    ends_at = models.DateTimeField(
-        null=True,
-        blank=True,
-    )
-
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-    )
-
-    updated_at = models.DateTimeField(
-        auto_now=True,
-    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["display_order", "id"]
@@ -212,15 +162,14 @@ class HomepageBanner(models.Model):
 
         constraints = [
             models.CheckConstraint(
-                check=(
+                condition=(
                     models.Q(category__isnull=True)
                     | models.Q(service__isnull=True)
                 ),
                 name="banner_single_target",
             ),
-
             models.CheckConstraint(
-                check=(
+                condition=(
                     models.Q(starts_at__isnull=True)
                     | models.Q(ends_at__isnull=True)
                     | models.Q(
@@ -247,14 +196,8 @@ class AdminProfile(models.Model):
         related_name="admin_profile",
     )
 
-    full_name = models.CharField(
-        max_length=150,
-        blank=True,
-    )
-
-    email = models.EmailField(
-        blank=True,
-    )
+    full_name = models.CharField(max_length=150, blank=True)
+    email = models.EmailField(blank=True)
 
     class Meta:
         db_table = "marketplace_admin"
@@ -275,14 +218,8 @@ class Customer(models.Model):
         related_name="customer_profile",
     )
 
-    full_name = models.CharField(
-        max_length=150,
-        blank=True,
-    )
-
-    email = models.EmailField(
-        blank=True,
-    )
+    full_name = models.CharField(max_length=150, blank=True)
+    email = models.EmailField(blank=True)
 
     def __str__(self):
         return self.full_name or self.user.username
@@ -310,9 +247,7 @@ class Contractor(models.Model):
         related_name="approved_contractors",
     )
 
-    phone = models.CharField(
-        max_length=15,
-    )
+    phone = models.CharField(max_length=15)
 
     def __str__(self):
         return self.user.first_name or self.user.username
@@ -337,11 +272,11 @@ class ContractorApplication(models.Model):
 
     category = models.ForeignKey(
         Category,
-        on_delete=models.PROTECT
+        on_delete=models.PROTECT,
     )
 
-    # Keep category as the primary/legacy category; all approved skills
-    # are stored in categories.
+    # Primary category is retained for compatibility.
+    # All approved skills are stored in categories.
     categories = models.ManyToManyField(
         Category,
         blank=True,
@@ -353,7 +288,7 @@ class ContractorApplication(models.Model):
     status = models.CharField(
         max_length=10,
         choices=Status.choices,
-        default=Status.PENDING
+        default=Status.PENDING,
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -374,19 +309,22 @@ class ContractorApplication(models.Model):
         )
 
 
-class BookingOrder(models.Model):
+# =========================================================
+# BOOKING ORDER
+# =========================================================
 
+class BookingOrder(models.Model):
     customer = models.ForeignKey(
         Customer,
         on_delete=models.PROTECT,
-        related_name="orders"
+        related_name="orders",
     )
 
     request_id = models.UUIDField(editable=False)
 
     request_hash = models.CharField(
         max_length=64,
-        editable=False
+        editable=False,
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -395,13 +333,21 @@ class BookingOrder(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["customer", "request_id"],
-                name="unique_customer_cart_request"
-            )
+                name="unique_customer_cart_request",
+            ),
         ]
 
     def __str__(self):
-        return f"ORD-{self.pk:05d}" if self.pk is not None else "New order"
+        return (
+            f"ORD-{self.pk:05d}"
+            if self.pk is not None
+            else "New order"
+        )
 
+
+# =========================================================
+# BOOKING
+# =========================================================
 
 class Booking(models.Model):
 
@@ -421,7 +367,7 @@ class Booking(models.Model):
     customer = models.ForeignKey(
         Customer,
         on_delete=models.PROTECT,
-        related_name="bookings"
+        related_name="bookings",
     )
 
     order = models.ForeignKey(
@@ -429,7 +375,7 @@ class Booking(models.Model):
         null=True,
         blank=True,
         on_delete=models.PROTECT,
-        related_name="bookings"
+        related_name="bookings",
     )
 
     contractor = models.ForeignKey(
@@ -437,25 +383,24 @@ class Booking(models.Model):
         null=True,
         blank=True,
         on_delete=models.PROTECT,
-        related_name="jobs"
+        related_name="jobs",
     )
 
     service = models.ForeignKey(
         Service,
-        on_delete=models.PROTECT
+        on_delete=models.PROTECT,
     )
 
-    # Snapshot the service category prefix when a booking is created.
-    # Historical bookings keep their original ON references.
+    # Preserve the category prefix at booking creation time.
     reference_prefix = models.CharField(
         max_length=24,
         default="ON",
-        editable=False
+        editable=False,
     )
 
     price = models.DecimalField(
         max_digits=10,
-        decimal_places=2
+        decimal_places=2,
     )
 
     specifications = models.TextField(blank=True)
@@ -463,19 +408,19 @@ class Booking(models.Model):
     commission_percent = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=0
+        default=0,
     )
 
     commission_amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        default=0
+        default=0,
     )
 
     provider_amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        default=0
+        default=0,
     )
 
     scheduled_date = models.DateField()
@@ -483,7 +428,7 @@ class Booking(models.Model):
 
     booked_duration_minutes = models.PositiveIntegerField(
         null=True,
-        blank=True
+        blank=True,
     )
 
     address = models.CharField(max_length=300)
@@ -492,7 +437,7 @@ class Booking(models.Model):
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
-        default=Status.PENDING
+        default=Status.PENDING,
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -501,16 +446,21 @@ class Booking(models.Model):
     def booking_reference(self):
         if self.pk is None:
             return ""
+
         return f"{self.reference_prefix}-{self.pk:05d}"
 
     @property
     def order_reference(self):
         if self.order_id is None:
             return None
+
         return f"ORD-{self.order_id:05d}"
 
     def __str__(self):
-        return f"{self.booking_reference or 'New booking'} | {self.service}"
+        return (
+            f"{self.booking_reference or 'New booking'}"
+            f" | {self.service}"
+        )
 
 
 # =========================================================
@@ -534,9 +484,7 @@ class BookingAssignment(models.Model):
         default="ASSIGNED",
     )
 
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-    )
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 # =========================================================
@@ -562,9 +510,7 @@ class Review(models.Model):
         blank=True,
     )
 
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-    )
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 # =========================================================
@@ -581,7 +527,7 @@ def calculate_commission(price, percent):
 
 
 # =========================================================
-# PAYMENT
+# SUCCESSFUL PAYMENT
 # =========================================================
 
 class Payment(models.Model):
@@ -606,9 +552,31 @@ class Payment(models.Model):
         default="DEMO",
     )
 
-    created_at = models.DateTimeField(
-        auto_now_add=True,
+    currency = models.CharField(
+        max_length=3,
+        default="INR",
     )
+
+    gateway_mode = models.CharField(
+        max_length=10,
+        blank=True,
+        default="",
+    )
+
+    payment_attempt = models.OneToOneField(
+        "PaymentAttempt",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="recorded_payment",
+    )
+
+    captured_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 # =========================================================
@@ -642,9 +610,7 @@ class ProviderSettlement(models.Model):
         default="DEMO",
     )
 
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-    )
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 # =========================================================
@@ -668,13 +634,8 @@ class JWTSession(models.Model):
         editable=False,
     )
 
-    password_hash = models.CharField(
-        max_length=64,
-    )
-
-    expires_at = models.DateTimeField(
-        db_index=True,
-    )
+    password_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField(db_index=True)
 
 
 # =========================================================
@@ -682,16 +643,33 @@ class JWTSession(models.Model):
 # =========================================================
 
 class LoginOTPChallenge(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="login_otp_challenges",
     )
+
     portal = models.CharField(max_length=20)
     email = models.EmailField()
-    otp_hash = models.CharField(max_length=64, blank=True)
-    otp_code = models.CharField(max_length=10, null=True, blank=True, editable=False)
+
+    otp_hash = models.CharField(
+        max_length=64,
+        blank=True,
+    )
+
+    otp_code = models.CharField(
+        max_length=10,
+        null=True,
+        blank=True,
+        editable=False,
+    )
+
     email_sent = models.BooleanField(default=False)
     expires_at = models.DateTimeField(db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
@@ -700,6 +678,408 @@ class LoginOTPChallenge(models.Model):
 
     class Meta:
         db_table = "otp_codes_t"
+
         constraints = [
-            models.UniqueConstraint(fields=["user", "portal"], name="unique_login_otp_per_portal"),
+            models.UniqueConstraint(
+                fields=["user", "portal"],
+                name="unique_login_otp_per_portal",
+            ),
         ]
+
+
+# =========================================================
+# PAYMENT GATEWAY ORDER
+# =========================================================
+
+class PaymentOrder(models.Model):
+
+    class Status(models.TextChoices):
+        CREATING = "CREATING", "Creating"
+        CREATED = "CREATED", "Created"
+        ATTEMPTED = "ATTEMPTED", "Attempted"
+        PAID = "PAID", "Paid"
+        FAILED = "FAILED", "Failed"
+        UNKNOWN = "UNKNOWN", "Unknown outcome"
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    booking = models.ForeignKey(
+        Booking,
+        on_delete=models.PROTECT,
+        related_name="payment_orders",
+    )
+
+    idempotency_key = models.UUIDField(
+        editable=False,
+    )
+
+    gateway = models.CharField(
+        max_length=20,
+        default="RAZORPAY",
+    )
+
+    gateway_mode = models.CharField(
+        max_length=10,
+        choices=[
+            ("test", "Test"),
+            ("live", "Live"),
+        ],
+    )
+
+    gateway_order_id = models.CharField(
+        max_length=100,
+        unique=True,
+        null=True,
+        blank=True,
+    )
+
+    receipt = models.CharField(
+        max_length=40,
+        unique=True,
+    )
+
+    # Gateway amount stored in paise.
+    amount_minor = models.PositiveBigIntegerField()
+
+    currency = models.CharField(
+        max_length=3,
+        default="INR",
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.CREATING,
+    )
+
+    failure_code = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["booking", "idempotency_key"],
+                name="unique_booking_payment_request",
+            ),
+            models.UniqueConstraint(
+                fields=["booking"],
+                condition=models.Q(
+                    status__in=[
+                        "CREATING",
+                        "CREATED",
+                        "ATTEMPTED",
+                        "UNKNOWN",
+                    ]
+                ),
+                name="unique_active_booking_pay_order",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount_minor__gt=0),
+                name="payment_order_positive_amount",
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=["status", "updated_at"],
+                name="pay_order_status_updated_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.receipt} | {self.status}"
+
+
+# =========================================================
+# PAYMENT ATTEMPT
+# =========================================================
+
+class PaymentAttempt(models.Model):
+
+    class Status(models.TextChoices):
+        CREATED = "CREATED", "Created"
+        AUTHORIZED = "AUTHORIZED", "Authorized"
+        CAPTURED = "CAPTURED", "Captured"
+        FAILED = "FAILED", "Failed"
+        REFUNDED = "REFUNDED", "Refunded"
+
+    payment_order = models.ForeignKey(
+        PaymentOrder,
+        on_delete=models.PROTECT,
+        related_name="attempts",
+    )
+
+    gateway_payment_id = models.CharField(
+        max_length=100,
+        unique=True,
+    )
+
+    amount_minor = models.PositiveBigIntegerField()
+
+    currency = models.CharField(
+        max_length=3,
+        default="INR",
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.CREATED,
+    )
+
+    method = models.CharField(
+        max_length=30,
+        blank=True,
+        default="",
+    )
+
+    failure_code = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+    )
+
+    captured_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount_minor__gt=0),
+                name="payment_attempt_positive_amount",
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=["payment_order", "status"],
+                name="pay_attempt_order_status_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.gateway_payment_id} | {self.status}"
+        )
+
+
+# =========================================================
+# PAYMENT WEBHOOK EVENT
+# =========================================================
+
+class PaymentWebhookEvent(models.Model):
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        PROCESSING = "PROCESSING", "Processing"
+        PROCESSED = "PROCESSED", "Processed"
+        FAILED = "FAILED", "Failed"
+        IGNORED = "IGNORED", "Ignored"
+
+    gateway = models.CharField(
+        max_length=20,
+        default="RAZORPAY",
+    )
+
+    gateway_mode = models.CharField(
+        max_length=10,
+    )
+
+    event_id = models.CharField(
+        max_length=150,
+    )
+
+    event_type = models.CharField(
+        max_length=100,
+    )
+
+    # Store only required, sanitized webhook information.
+    payload = models.JSONField(
+        default=dict,
+    )
+
+    payload_hash = models.CharField(
+        max_length=64,
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+
+    attempts = models.PositiveIntegerField(
+        default=0,
+    )
+
+    next_attempt_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    processing_started_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    processed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    last_error = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+    )
+
+    received_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "gateway",
+                    "gateway_mode",
+                    "event_id",
+                ],
+                name="unique_gateway_webhook_event",
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=["status", "next_attempt_at"],
+                name="webhook_status_retry_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.event_type} | {self.status}"
+
+
+# =========================================================
+# TRANSACTIONAL OUTBOX
+# =========================================================
+
+class OutboxEvent(models.Model):
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        PROCESSING = "PROCESSING", "Processing"
+        PUBLISHED = "PUBLISHED", "Published"
+        FAILED = "FAILED", "Failed"
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    event_type = models.CharField(
+        max_length=100,
+    )
+
+    event_version = models.PositiveSmallIntegerField(
+        default=1,
+    )
+
+    aggregate_type = models.CharField(
+        max_length=50,
+    )
+
+    aggregate_id = models.CharField(
+        max_length=100,
+    )
+
+    deduplication_key = models.CharField(
+        max_length=150,
+        unique=True,
+    )
+
+    topic = models.CharField(
+        max_length=150,
+    )
+
+    payload = models.JSONField(
+        default=dict,
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+
+    attempts = models.PositiveIntegerField(
+        default=0,
+    )
+
+    next_attempt_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    locked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    lock_token = models.UUIDField(
+        null=True,
+        blank=True,
+    )
+
+    published_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    last_error = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=[
+                    "status",
+                    "next_attempt_at",
+                    "created_at",
+                ],
+                name="outbox_pending_events_idx",
+            ),
+            models.Index(
+                fields=[
+                    "aggregate_type",
+                    "aggregate_id",
+                ],
+                name="outbox_aggregate_lookup_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.event_type} | {self.status}"

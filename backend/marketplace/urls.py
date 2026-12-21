@@ -13,7 +13,10 @@ from .routes import (
 )
 
 
+# =========================================================
 # CUSTOMER API ROUTES
+# =========================================================
+
 urlpatterns = [
     path("session/", customer_routes.session_info),
     path("register/", customer_routes.register),
@@ -25,14 +28,23 @@ urlpatterns = [
     path("categories/", customer_routes.categories),
     path("services/", customer_routes.services),
     path("services/featured/", customer_routes.featured_services),
-    path("services/<int:pk>/slots/", availability_routes.available_slots),
+    path(
+        "services/<int:pk>/slots/",
+        availability_routes.available_slots,
+    ),
     path("bookings/", customer_routes.bookings),
-    path("bookings/<int:pk>/cancel/", customer_routes.cancel),
+    path(
+        "bookings/<int:pk>/cancel/",
+        customer_routes.cancel,
+    ),
     path("bookings/cart/", cart_routes.checkout_cart),
 ]
 
 
+# =========================================================
 # ADMIN API ROUTES
+# =========================================================
+
 urlpatterns += [
     path("admin/session/", admin_routes.admin_session),
     path("admin/login/", admin_routes.admin_sign_in),
@@ -57,7 +69,10 @@ urlpatterns += [
     ),
 
     # Customer management
-    path("admin/customers/", admin_routes.admin_customers),
+    path(
+        "admin/customers/",
+        admin_routes.admin_customers,
+    ),
 
     # Service management
     path("admin/services/", admin_routes.admin_services),
@@ -67,14 +82,20 @@ urlpatterns += [
     ),
 
     # Category management
-    path("admin/categories/", admin_routes.admin_categories),
+    path(
+        "admin/categories/",
+        admin_routes.admin_categories,
+    ),
     path(
         "admin/categories/<int:pk>/",
         admin_routes.admin_category_update,
     ),
 
     # Existing contractor routes
-    path("admin/contractors/", admin_routes.admin_contractors),
+    path(
+        "admin/contractors/",
+        admin_routes.admin_contractors,
+    ),
     path(
         "admin/contractors/<int:pk>/categories/",
         admin_routes.admin_contractor_categories,
@@ -95,11 +116,17 @@ urlpatterns += [
         "admin/bookings/<int:pk>/settle-demo/",
         payment_routes.demo_settlement,
     ),
-    path("admin/finance/", admin_routes.admin_finance),
+    path(
+        "admin/finance/",
+        admin_routes.admin_finance,
+    ),
 ]
 
 
-# NEW CONTRACTOR MANAGEMENT API ROUTES
+# =========================================================
+# CONTRACTOR MANAGEMENT API ROUTES
+# =========================================================
+
 urlpatterns += [
     path(
         "admin/contractor-management/",
@@ -116,14 +143,35 @@ urlpatterns += [
 ]
 
 
+# =========================================================
 # CONTRACTOR API ROUTES
+# =========================================================
+
 urlpatterns += [
-    path("contractor/session/", contractor_routes.contractor_session),
-    path("contractor/register/", contractor_routes.contractor_register),
-    path("contractor/login/", contractor_routes.contractor_login),
-    path("contractor/refresh/", customer_routes.refresh),
-    path("contractor/logout/", customer_routes.sign_out),
-    path("contractor/jobs/", contractor_routes.contractor_jobs),
+    path(
+        "contractor/session/",
+        contractor_routes.contractor_session,
+    ),
+    path(
+        "contractor/register/",
+        contractor_routes.contractor_register,
+    ),
+    path(
+        "contractor/login/",
+        contractor_routes.contractor_login,
+    ),
+    path(
+        "contractor/refresh/",
+        customer_routes.refresh,
+    ),
+    path(
+        "contractor/logout/",
+        customer_routes.sign_out,
+    ),
+    path(
+        "contractor/jobs/",
+        contractor_routes.contractor_jobs,
+    ),
     path(
         "contractor/jobs/<int:pk>/action/",
         contractor_routes.contractor_action,
@@ -131,14 +179,51 @@ urlpatterns += [
 ]
 
 
+# =========================================================
 # PAYMENT AND REVIEW API ROUTES
+# =========================================================
+
 urlpatterns += [
-    path("bookings/<int:pk>/pay-demo/", payment_routes.demo_payment),
-    path("bookings/<int:pk>/review/", payment_routes.review_booking),
+
+    # Razorpay order creation
+    path(
+        "bookings/<int:pk>/payment/order/",
+        payment_routes.create_payment_order,
+        name="create-payment-order",
+    ),
+
+    # Razorpay payment verification
+    path(
+        "bookings/<int:pk>/payment/verify/",
+        payment_routes.verify_payment,
+        name="verify-payment",
+    ),
+
+    # Razorpay server-to-server webhook
+    path(
+        "payments/webhooks/razorpay/",
+        payment_routes.razorpay_webhook,
+        name="razorpay-webhook",
+    ),
+
+    # Existing demo payment
+    path(
+        "bookings/<int:pk>/pay-demo/",
+        payment_routes.demo_payment,
+    ),
+
+    # Existing customer review
+    path(
+        "bookings/<int:pk>/review/",
+        payment_routes.review_booking,
+    ),
 ]
 
 
+# =========================================================
 # HOMEPAGE BANNER API ROUTES
+# =========================================================
+
 urlpatterns += [
     path(
         "homepage/banners/",

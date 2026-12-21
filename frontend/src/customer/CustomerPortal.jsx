@@ -7,6 +7,7 @@ import React, {
 } from "react";
 
 import { useDispatch, useSelector } from "react-redux";
+import useRazorpayPayment from "./hooks/useRazorpayPayment";
 
 import { actions } from "./redux/customerSlice";
 import api from "./customerApi";
@@ -131,7 +132,16 @@ export default function CustomerPortal() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const [busy, setBusy] = useState(false);
+  const [operationBusy, setBusy] = useState(false);
+
+  const { payBooking, paymentState, paymentBusy } = useRazorpayPayment({
+    user,
+    setBookings,
+    setError,
+    setNotice,
+  });
+
+  const busy = operationBusy || paymentBusy;
   const [loading, setLoading] = useState(true);
 
   const [sessionLoading, setSessionLoading] = useState(true);
@@ -801,9 +811,11 @@ export default function CustomerPortal() {
     setBusy(true);
     setError("");
     try {
-      setOtpChallenge(await api("otp/resend/", {
-        challengeId: otpChallenge.challengeId,
-      }));
+      setOtpChallenge(
+        await api("otp/resend/", {
+          challengeId: otpChallenge.challengeId,
+        }),
+      );
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -866,33 +878,6 @@ export default function CustomerPortal() {
   // =======================================================
   // EXISTING DEMO PAYMENT FLOW
   // =======================================================
-
-  async function payDemo(booking) {
-    if (busy) return;
-
-    const confirmed = window.confirm(
-      "Record a demo payment of " +
-        rupees(booking.price) +
-        "? No real money will be charged.",
-    );
-
-    if (!confirmed) return;
-
-    setBusy(true);
-    setError("");
-
-    try {
-      await api("bookings/" + booking.id + "/pay-demo/", {});
-
-      await loadBookings();
-
-      setNotice("Demo payment recorded. " + "Awaiting provider settlement.");
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   // =======================================================
   // CUSTOMER REVIEW FLOW
@@ -1109,7 +1094,8 @@ export default function CustomerPortal() {
             setPage={setPage}
             rupees={rupees}
             busy={busy}
-            payDemo={payDemo}
+            payBooking={payBooking}
+            paymentState={paymentState}
             reviewBooking={reviewBooking}
             api={api}
             loadBookings={loadBookings}
@@ -1161,88 +1147,92 @@ export default function CustomerPortal() {
                   />
                 ) : (
                   <>
-                {/* LOGIN AND REGISTRATION */}
+                    {/* LOGIN AND REGISTRATION */}
 
-                <div className="section-label">WELCOME TO ONTRACT</div>
+                    <div className="section-label">WELCOME TO ONTRACT</div>
 
-                <h2 id="customer-dialog-title">
-                  {auth === "login" ? "Sign in" : "Create your account"}
-                </h2>
+                    <h2 id="customer-dialog-title">
+                      {auth === "login" ? "Sign in" : "Create your account"}
+                    </h2>
 
-                <p className="muted">Book and manage home services.</p>
+                    <p className="muted">Book and manage home services.</p>
 
-                <form onSubmit={submitAuth}>
-                  {auth === "register" && (
-                    <label>
-                      Full name
-                      <input
-                        name="name"
-                        autoComplete="name"
-                        required
-                        maxLength={150}
-                      />
-                    </label>
-                  )}
+                    <form onSubmit={submitAuth}>
+                      {auth === "register" && (
+                        <label>
+                          Full name
+                          <input
+                            name="name"
+                            autoComplete="name"
+                            required
+                            maxLength={150}
+                          />
+                        </label>
+                      )}
 
-                  <label>
-                    {auth === "register" ? "Email" : "Username or email"}
-                    <input
-                      name={auth === "register" ? "email" : "username"}
-                      type={auth === "register" ? "email" : "text"}
-                      placeholder={auth === "register" ? "Email" : "Username or email"}
-                      autoComplete={auth === "register" ? "email" : "username"}
-                      required
-                    />
-                  </label>
+                      <label>
+                        {auth === "register" ? "Email" : "Username or email"}
+                        <input
+                          name={auth === "register" ? "email" : "username"}
+                          type={auth === "register" ? "email" : "text"}
+                          placeholder={
+                            auth === "register" ? "Email" : "Username or email"
+                          }
+                          autoComplete={
+                            auth === "register" ? "email" : "username"
+                          }
+                          required
+                        />
+                      </label>
 
-                  <label>
-                    Password
-                    <input
-                      name="password"
-                      type="password"
-                      autoComplete={
-                        auth === "register"
-                          ? "new-password"
-                          : "current-password"
-                      }
-                      required
-                      minLength={auth === "register" ? 8 : 1}
-                    />
-                  </label>
+                      <label>
+                        Password
+                        <input
+                          name="password"
+                          type="password"
+                          autoComplete={
+                            auth === "register"
+                              ? "new-password"
+                              : "current-password"
+                          }
+                          required
+                          minLength={auth === "register" ? 8 : 1}
+                        />
+                      </label>
 
-                  {error && (
-                    <p className="error" role="alert">
-                      {error}
-                    </p>
-                  )}
+                      {error && (
+                        <p className="error" role="alert">
+                          {error}
+                        </p>
+                      )}
 
-                  <button
-                    type="submit"
-                    className="primary"
-                    disabled={busy || sessionLoading}
-                  >
-                    {busy
-                      ? "Please wait…"
-                      : auth === "login"
-                        ? "Sign in"
-                        : "Create account"}
-                  </button>
-                </form>
+                      <button
+                        type="submit"
+                        className="primary"
+                        disabled={busy || sessionLoading}
+                      >
+                        {busy
+                          ? "Please wait…"
+                          : auth === "login"
+                            ? "Sign in"
+                            : "Create account"}
+                      </button>
+                    </form>
 
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={busy}
-                  onClick={() => {
-                    setAuth(auth === "login" ? "register" : "login");
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => {
+                        setAuth(auth === "login" ? "register" : "login");
 
-                    setError("");
-                  }}
-                >
-                  {auth === "login"
-                    ? "New customer? Register"
-                    : "Already registered? Sign in"}
-                </button>
+                        setError("");
+                      }}
+                    >
+                      {auth === "login"
+                        ? "New customer? Register"
+                        : "Already registered? Sign in"}
+                    </button>
                   </>
                 )}
               </>
@@ -1318,8 +1308,8 @@ export default function CustomerPortal() {
                 </form>
 
                 <small>
-                  Admin will assign a contractor. Payment is simulated after
-                  service completion; no real charges.
+                  Admin will assign a contractor. Payment is collected securely
+                  after service completion.
                 </small>
               </>
             )}

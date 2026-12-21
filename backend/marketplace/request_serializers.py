@@ -1,14 +1,21 @@
 """Input validation shared by marketplace HTTP endpoints."""
+
 from django.core.exceptions import ValidationError
 from rest_framework import serializers
 
 from .models import Category
-from .services import admin_service, catalog_service, contractor_service
+from .services import (
+    admin_service,
+    catalog_service,
+    contractor_service,
+)
 
 
 class CategorySelectionSerializer(serializers.Serializer):
     category_ids = serializers.PrimaryKeyRelatedField(
-        queryset=Category.objects.all(), many=True, allow_empty=False,
+        queryset=Category.objects.all(),
+        many=True,
+        allow_empty=False,
     )
 
     def validate_category_ids(self, values):
@@ -16,24 +23,39 @@ class CategorySelectionSerializer(serializers.Serializer):
 
 
 class AssignmentSerializer(serializers.Serializer):
-    contractor_id = serializers.IntegerField(min_value=1, required=False)
+    contractor_id = serializers.IntegerField(
+        min_value=1,
+        required=False,
+    )
 
 
-class ContractorApplicationReviewSerializer(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["approve", "deny"])
+class ContractorApplicationReviewSerializer(
+    serializers.Serializer
+):
+    action = serializers.ChoiceField(
+        choices=["approve", "deny"],
+    )
 
 
 class AdminCreateSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
     name = serializers.CharField(max_length=150)
     email = serializers.EmailField(max_length=254)
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
 
     def create(self, validated_data):
         try:
-            return admin_service.create_admin(**validated_data)
+            return admin_service.create_admin(
+                **validated_data
+            )
         except ValidationError as error:
-            raise serializers.ValidationError(error.messages)
+            raise serializers.ValidationError(
+                error.messages
+            )
 
 
 class SlotQuery(serializers.Serializer):
@@ -44,20 +66,38 @@ class CartItemSerializer(serializers.Serializer):
     service = serializers.IntegerField(min_value=1)
     scheduled_date = serializers.DateField()
     scheduled_time = serializers.TimeField()
+
     expected_price = serializers.DecimalField(
-        max_digits=10, decimal_places=2, min_value=0
+        max_digits=10,
+        decimal_places=2,
+        min_value=0,
     )
 
 
 class CartCheckoutSerializer(serializers.Serializer):
     request_id = serializers.UUIDField()
-    address = serializers.CharField(min_length=10, max_length=300)
+
+    address = serializers.CharField(
+        min_length=10,
+        max_length=300,
+    )
+
     phone = serializers.RegexField(r"^[0-9]{10}$")
-    items = CartItemSerializer(many=True, allow_empty=False, max_length=10)
+
+    items = CartItemSerializer(
+        many=True,
+        allow_empty=False,
+        max_length=10,
+    )
 
     def validate_items(self, items):
-        if len({item["service"] for item in items}) != len(items):
-            raise serializers.ValidationError("Select each service only once.")
+        if len({
+            item["service"] for item in items
+        }) != len(items):
+            raise serializers.ValidationError(
+                "Select each service only once."
+            )
+
         return items
 
 
@@ -73,26 +113,25 @@ class ContractorEditSerializer(CategorySelectionSerializer):
 class ContractorSignupSerializer(serializers.Serializer):
 
     name = serializers.CharField(max_length=150)
-
     email = serializers.EmailField(max_length=150)
 
     password = serializers.CharField(
         write_only=True,
-        trim_whitespace=False
+        trim_whitespace=False,
     )
 
     phone = serializers.RegexField(r"^[0-9]{10}$")
 
     category = serializers.PrimaryKeyRelatedField(
         queryset=catalog_service.categories_queryset(),
-        required=False
+        required=False,
     )
 
     category_ids = serializers.PrimaryKeyRelatedField(
         queryset=catalog_service.categories_queryset(),
         many=True,
         required=False,
-        allow_empty=False
+        allow_empty=False,
     )
 
     def validate(self, attrs):
@@ -108,7 +147,8 @@ class ContractorSignupSerializer(serializers.Serializer):
 
         if not categories:
             raise serializers.ValidationError({
-                "category_ids": "Select at least one category."
+                "category_ids":
+                    "Select at least one category."
             })
 
         if primary and primary.pk not in {
@@ -124,17 +164,70 @@ class ContractorSignupSerializer(serializers.Serializer):
         return attrs
 
     def create(self, attrs):
-        return contractor_service.submit_contractor_application(attrs)
+        return (
+            contractor_service
+            .submit_contractor_application(attrs)
+        )
 
 
 class ReviewInput(serializers.Serializer):
-    rating = serializers.IntegerField(min_value=1, max_value=5)
-    comment = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    rating = serializers.IntegerField(
+        min_value=1,
+        max_value=5,
+    )
+
+    comment = serializers.CharField(
+        max_length=500,
+        required=False,
+        allow_blank=True,
+    )
 
 
-class ContractorCreateSerializer(ContractorEditSerializer):
+class ContractorCreateSerializer(
+    ContractorEditSerializer
+):
     email = serializers.EmailField(max_length=150)
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
 
     def validate_email(self, value):
         return value.strip().lower()
+
+
+# =========================================================
+# PAYMENT ORDER REQUEST
+# =========================================================
+
+class PaymentOrderInput(serializers.Serializer):
+
+    idempotency_key = serializers.UUIDField()
+
+
+# =========================================================
+# PAYMENT VERIFICATION REQUEST
+# =========================================================
+
+class PaymentVerificationInput(serializers.Serializer):
+
+    gateway_order_id = serializers.RegexField(
+        regex=r"\Aorder_[A-Za-z0-9]+\Z",
+        max_length=100,
+        trim_whitespace=False,
+    )
+
+    gateway_payment_id = serializers.RegexField(
+        regex=r"\Apay_[A-Za-z0-9]+\Z",
+        max_length=100,
+        trim_whitespace=False,
+    )
+
+    signature = serializers.RegexField(
+        regex=r"\A[0-9a-fA-F]{64}\Z",
+        min_length=64,
+        max_length=64,
+        trim_whitespace=False,
+        write_only=True,
+    )
