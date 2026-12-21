@@ -22,7 +22,7 @@ from .services import (
     contractor_service,
 )
 
-from .services.service_errors import WorkflowError
+from .exceptions import WorkflowError
 
 
 class AvailabilityTests(TestCase):

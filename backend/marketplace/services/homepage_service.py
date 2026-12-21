@@ -8,7 +8,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from ..models import HomepageBanner
 from ..repositories import homepage_repository
 
-from .catalog_media_service import (
+from ..utils.images import (
     IMAGE_CONFIG,
     process_catalog_image,
 )

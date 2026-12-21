@@ -1,0 +1,39 @@
+﻿.booking-tracking {
+  background: white;
+  border: 1px solid #dbe8e3;
+  border-radius: 18px;
+  padding: clamp(16px, 4vw, 32px);
+  margin-top: 20px;
+  color: #18342e;
+}
+.booking-tracking header, .tracking-contact {
+  display: flex;
+  gap: 12px 20px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.booking-tracking header { justify-content: space-between; }
+.booking-tracking header h1 { margin: 0; font-size: 24px; }
+.tracking-contact { background: #edf8f3; padding: 16px; border-radius: 12px; }
+.tracking-contact a { color: #055041; overflow-wrap: anywhere; }
+.booking-tracking ol { padding: 0; margin: 20px 0 0; }
+.booking-tracking li {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid #e6eeeb;
+}
+.booking-tracking li span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  height: 28px;
+  background: #edf1f0;
+  font-size: 14px;
+}
+.booking-tracking .done span { background: #066451; color: white; }
+.booking-tracking .done small { color: #066451; }
+.booking-tracking [aria-current] { color: #924b08; font-weight: bold; }
+.booking-tracking [aria-current] span { background: #fff0cf; }

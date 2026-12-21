@@ -1,3 +1,4 @@
+import BookingTracking from "./BookingTracking";
 import React from "react";
 import { jsPDF } from "jspdf";
 
@@ -101,14 +102,20 @@ function downloadReceipt(booking) {
 
 export default function MyBookings({
   bookings, setPage, rupees, busy, payDemo, reviewBooking,
-  api, loadBookings, setError
+  api, loadBookings, setError, trackingId, setTrackingId
 }) {
+  const tracked = bookings.find(b => b.id === trackingId);
   return (
     <section className="booking-page">
       <div className="section-label">YOUR ACCOUNT</div>
+      {tracked ? (
+        <button className="outline" onClick={() => setTrackingId(null)}>Back to my bookings</button>
+      ) : (
+        <>
       <h1>My bookings</h1>
       <p className="muted">Track your service requests and schedules.</p>
 
+      </>)}
       {!bookings.length ? (
         <div className="empty">
           No bookings yet.
@@ -116,7 +123,7 @@ export default function MyBookings({
             Explore services
           </button>
         </div>
-      ) : bookings.map(b => (
+      ) : (tracked ? [tracked] : bookings).map(b => (
         <article className="booking-row" key={b.id}>
           <div>
             <small>
@@ -129,6 +136,12 @@ export default function MyBookings({
           <div>
             <span className={"status " + b.status.toLowerCase()}>{b.status}</span>
             <strong>{rupees(b.price)}</strong>
+            {!tracked && (
+              <button className="outline" onClick={() => {
+                setTrackingId(b.id);
+                window.scrollTo(0, 0);
+              }}>Track booking</button>
+            )}
 
             {b.status === "SERVICE_COMPLETED" && (
               <button className="primary" disabled={busy} onClick={() => payDemo(b)}>
@@ -173,6 +186,7 @@ export default function MyBookings({
           </div>
         </article>
       ))}
+    {tracked && <BookingTracking booking={tracked} refresh={loadBookings} />}
     </section>
   );
 }

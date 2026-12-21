@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from .models import Booking, Category, Service
 from .services import booking_service, catalog_service
-from .services.service_errors import WorkflowError
+from .exceptions import WorkflowError
 from .models import HomepageBanner
 from .services import homepage_service
 
@@ -495,3 +495,25 @@ class AdminHomepageBannerSerializer(
             instance.pk,
             validated_data,
         )
+
+
+class CustomerBookingSerializer(BookingSerializer):
+    contractor_contact = serializers.SerializerMethodField()
+    awaiting_reassignment = serializers.SerializerMethodField()
+
+    class Meta(BookingSerializer.Meta):
+        fields = BookingSerializer.Meta.fields + ["contractor_contact", "awaiting_reassignment"]
+
+    def get_awaiting_reassignment(self, booking):
+        return booking.status == Booking.Status.CONFIRMED and any(
+            row.status == "REJECTED" for row in booking.assignment_history.all()
+        )
+
+    def get_contractor_contact(self, booking):
+        if booking.contractor_id and booking.status in (
+            Booking.Status.IN_PROGRESS, Booking.Status.SERVICE_COMPLETED,
+            Booking.Status.PAID, Booking.Status.COMPLETED,
+        ):
+            contractor = booking.contractor
+            return {"name": str(contractor), "phone": contractor.phone, "email": contractor.user.email}
+        return None

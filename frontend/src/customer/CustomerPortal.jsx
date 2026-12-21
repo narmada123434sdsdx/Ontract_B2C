@@ -18,6 +18,7 @@ import BrowseServices from "./pages/BrowseServices";
 
 import CustomerFooter from "./components/CustomerFooter";
 import CustomerNavbar from "./components/CustomerNavbar";
+import OtpVerification from "../shared/OtpVerification";
 
 import "./styles/customer.css";
 import "./styles/homepage.css";
@@ -125,6 +126,7 @@ export default function CustomerPortal() {
 
   const [selected, setSelected] = useState(null);
   const [auth, setAuth] = useState(null);
+  const [otpChallenge, setOtpChallenge] = useState(null);
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -136,6 +138,10 @@ export default function CustomerPortal() {
 
   const [catalogError, setCatalogError] = useState("");
 
+  const [trackingId, setTrackingId] = useState(null);
+  useEffect(() => {
+    if (page !== "bookings" || !user) setTrackingId(null);
+  }, [page, user]);
   const [bookingListState, setBookingListState] = useState("loading");
 
   // =======================================================
@@ -743,6 +749,12 @@ export default function CustomerPortal() {
 
       const result = await api(endpoint, data);
 
+      if (result.challengeId) {
+        setOtpChallenge(result);
+        setAuth("otp");
+        return;
+      }
+
       setUser(result.user);
       setAuth(null);
 
@@ -760,6 +772,49 @@ export default function CustomerPortal() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function verifyOtp(event) {
+    event.preventDefault();
+    if (busy || !otpChallenge) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = new FormData(event.currentTarget);
+      const result = await api("otp/verify/", {
+        challengeId: otpChallenge.challengeId,
+        otp: data.get("otp"),
+      });
+      setUser(result.user);
+      setOtpChallenge(null);
+      setAuth(null);
+      setNotice("Welcome, " + result.user.name + "!");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendOtp() {
+    if (busy || !otpChallenge) return;
+    setBusy(true);
+    setError("");
+    try {
+      setOtpChallenge(await api("otp/resend/", {
+        challengeId: otpChallenge.challengeId,
+      }));
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelOtp() {
+    setOtpChallenge(null);
+    setAuth("login");
+    setError("");
   }
 
   // =======================================================
@@ -1048,6 +1103,8 @@ export default function CustomerPortal() {
           </section>
         ) : (
           <MyBookings
+            trackingId={trackingId}
+            setTrackingId={setTrackingId}
             bookings={bookings}
             setPage={setPage}
             rupees={rupees}
@@ -1093,6 +1150,17 @@ export default function CustomerPortal() {
 
             {auth ? (
               <>
+                {auth === "otp" ? (
+                  <OtpVerification
+                    challenge={otpChallenge}
+                    verify={verifyOtp}
+                    resend={resendOtp}
+                    cancel={cancelOtp}
+                    error={error}
+                    busy={busy}
+                  />
+                ) : (
+                  <>
                 {/* LOGIN AND REGISTRATION */}
 
                 <div className="section-label">WELCOME TO ONTRACT</div>
@@ -1117,11 +1185,12 @@ export default function CustomerPortal() {
                   )}
 
                   <label>
-                    Email
+                    {auth === "register" ? "Email" : "Username or email"}
                     <input
-                      name="email"
-                      type="email"
-                      autoComplete="email"
+                      name={auth === "register" ? "email" : "username"}
+                      type={auth === "register" ? "email" : "text"}
+                      placeholder={auth === "register" ? "Email" : "Username or email"}
+                      autoComplete={auth === "register" ? "email" : "username"}
                       required
                     />
                   </label>
@@ -1174,6 +1243,8 @@ export default function CustomerPortal() {
                     ? "New customer? Register"
                     : "Already registered? Sign in"}
                 </button>
+                  </>
+                )}
               </>
             ) : (
               <>

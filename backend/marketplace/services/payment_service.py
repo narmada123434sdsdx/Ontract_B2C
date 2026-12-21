@@ -2,7 +2,7 @@ from django.db import transaction
 
 from ..repositories import booking_repository, payment_repository
 from ..models import Booking
-from .service_errors import RecordNotFound, WorkflowError
+from ..exceptions import RecordNotFound, WorkflowError
 
 
 def record_demo_payment(pk, customer):

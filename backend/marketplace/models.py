@@ -675,3 +675,31 @@ class JWTSession(models.Model):
     expires_at = models.DateTimeField(
         db_index=True,
     )
+
+
+# =========================================================
+# LOGIN OTP CHALLENGE
+# =========================================================
+
+class LoginOTPChallenge(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="login_otp_challenges",
+    )
+    portal = models.CharField(max_length=20)
+    email = models.EmailField()
+    otp_hash = models.CharField(max_length=64, blank=True)
+    otp_code = models.CharField(max_length=10, null=True, blank=True, editable=False)
+    email_sent = models.BooleanField(default=False)
+    expires_at = models.DateTimeField(db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    resend_available_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "otp_codes_t"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "portal"], name="unique_login_otp_per_portal"),
+        ]

@@ -30,7 +30,8 @@ def customer_bookings(customer):
     return (
         Booking.objects
         .filter(customer=customer)
-        .select_related("service")
+        .select_related("service", "contractor__user", "payment", "settlement", "review", "customer__user", "order")
+        .prefetch_related("assignment_history")
         .order_by("-created_at")
     )
 

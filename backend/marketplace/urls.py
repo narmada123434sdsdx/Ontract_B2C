@@ -9,6 +9,7 @@ from .routes import (
     homepage_routes,
     payment_routes,
     contractor_management_routes,
+    otp_routes,
 )
 
 
@@ -17,6 +18,8 @@ urlpatterns = [
     path("session/", customer_routes.session_info),
     path("register/", customer_routes.register),
     path("login/", customer_routes.sign_in),
+    path("otp/verify/", otp_routes.otp_verify),
+    path("otp/resend/", otp_routes.otp_resend),
     path("refresh/", customer_routes.refresh),
     path("logout/", customer_routes.sign_out),
     path("categories/", customer_routes.categories),

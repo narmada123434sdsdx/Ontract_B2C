@@ -1,1 +1,8 @@
 :root{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#233c35;background:#f8f7f3;font-synthesis:none;--green:#214c3e;--muted:#6f7b73;--line:#e0e5db;--lime:#d9efad}*{box-sizing:border-box}body{margin:0}button,input,textarea,select{font:inherit}button,a{cursor:pointer}button{border:0;background:transparent;color:inherit}a{color:inherit;text-decoration:none}
+.otp-verification{text-align:left}
+.otp-verification .otp-icon{display:grid;place-items:center;width:52px;height:52px;margin:0 0 16px;border-radius:16px;background:#e4f2e7;color:#24654c;font-size:24px}
+.otp-verification form{display:grid;gap:14px;margin:20px 0 12px}
+.otp-verification .otp-code{width:100%;text-align:center;font-size:28px;font-weight:800;letter-spacing:.45em;padding:14px 10px}
+.otp-verification .otp-actions{display:flex;justify-content:space-between;gap:12px}
+.otp-verification .otp-actions button{font-size:13px;color:#24654c;font-weight:700;padding:8px 0}
+.otp-verification .otp-actions button:disabled{opacity:.55;cursor:default}

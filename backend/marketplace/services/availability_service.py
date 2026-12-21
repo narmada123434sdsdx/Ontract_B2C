@@ -9,7 +9,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from ..models import Booking, BookingAssignment, Contractor
-from .service_errors import WorkflowError
+from ..exceptions import WorkflowError
 
 OPEN_MINUTE = 9 * 60
 CLOSE_MINUTE = 19 * 60

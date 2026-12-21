@@ -132,3 +132,25 @@ The customer, admin, and contractor portals share one browser session. The acces
 Serve the frontend and `/api/` on the same HTTPS origin. Set `DJANGO_DEBUG=false`, configure `DJANGO_ALLOWED_HOSTS`, and provide independent high-entropy values for `DJANGO_SECRET_KEY` and `JWT_SIGNING_KEY`. Set `DJANGO_CSRF_TRUSTED_ORIGINS` if your deployment requires an explicit trusted origin. Set `DJANGO_TRUST_PROXY_HTTPS=true` only behind a trusted proxy that overwrites `X-Forwarded-Proto`. Production cookies are Secure and public admin signup is disabled. Provision the initial administrator with `python manage.py createsuperuser`; signed-in administrators can create additional admins from the Admins section of the portal.
 
 Configure the reverse proxy to bypass caching on `/api/` and rate-limit login, registration, and refresh. Periodically delete expired rows from `marketplace_jwtsession` where `expires_at < CURRENT_TIMESTAMP`.
+
+## Login verification and cleanup
+
+The three portals share login response handling in marketplace/routes/request_helpers.py.
+Request validation lives in request_serializers.py. The OTP workflow lives in
+services/otp_service.py, with code generation, hashing and masking in utils/otp.py.
+Mail delivery uses services/email_service.py and the Django backend in email_backend.py.
+
+Run **python manage.py migrate** from backend before serving traffic. The
+otp_codes_t table holds one current challenge per user and portal, with the
+recipient email and a keyed hash. A resend replaces the old code. Delivery
+failures keep retry metadata with an empty hash. For local testing only, set
+`DJANGO_DEBUG=true` and `STORE_DEBUG_OTP=true` in `backend/.env`. After successful
+mail submission, copy `otp_codes_t.otp_code` into the verification screen.
+Anyone with database read access can use these codes until they expire.
+
+Verification deletes a successful challenge or one that reaches the attempt limit.
+Expired codes are rejected immediately. Schedule **python manage.py purge_expired_otps**
+once a minute in each deployment to remove unattended expired rows. Use the
+application environment and database. One scheduler per database is sufficient.
+The local Windows task OntractB2C-PurgeExpiredOTPs runs while the user is signed in.
+For an always-on deployment, use a server scheduler independent of interactive logins.

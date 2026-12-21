@@ -1,15 +1,11 @@
-from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from ..request_serializers import SlotQuery
 from ..models import Booking, Service
 from ..services import availability_service
-from ..services.service_errors import WorkflowError
+from ..exceptions import WorkflowError
 from .request_helpers import IsCustomer, IsMarketplaceAdmin, service_error_response
-
-
-class SlotQuery(serializers.Serializer):
-    date = serializers.DateField()
 
 
 @api_view(["GET"])

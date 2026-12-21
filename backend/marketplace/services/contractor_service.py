@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from .email_service import notify_assigned_contractor, notify_booking_customer
 
 from ..repositories import (
     account_repository,
@@ -12,7 +13,7 @@ from ..repositories import (
 from ..models import Booking, ContractorApplication
 
 from . import availability_service
-from .service_errors import RecordNotFound, WorkflowError
+from ..exceptions import RecordNotFound, WorkflowError
 
 
 def validate_contractor(attrs):
@@ -135,6 +136,7 @@ def assign_booking(pk, contractor_id=None):
             booking,
             contractor,
         )
+        notify_assigned_contractor(booking, contractor)
 
     return booking
 
@@ -161,6 +163,7 @@ def perform_job_action(pk, contractor, action):
             and action == "accept"
         ):
             booking.status = Booking.Status.IN_PROGRESS
+            notify_booking_customer(booking, contractor)
 
         elif (
             booking.status == Booking.Status.ASSIGNED

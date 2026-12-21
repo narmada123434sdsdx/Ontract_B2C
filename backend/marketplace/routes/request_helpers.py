@@ -1,12 +1,15 @@
 import json
 
-from django.http import Http404
+from django.conf import settings
+from django.http import Http404, JsonResponse
 from rest_framework.permissions import BasePermission, IsAdminUser
 from rest_framework.response import Response
 
-from ..jwt_sessions import cookie_name, request_portal, access_session, token_response
+from ..services.email_service import notify_successful_login
+from ..services.otp_service import challenge_data, create_challenge
+from ..jwt_sessions import start_session, cookie_name, request_portal, access_session, token_response
 from ..services import account_service
-from ..services.service_errors import RecordNotFound
+from ..exceptions import RecordNotFound
 
 
 def user_data(user):
@@ -69,3 +72,19 @@ def portal_session(request, permission):
         if permission.has_permission(request, None):
             data.update(user=user_data(session.user), sessionId=str(session.pk))
     return token_response(data)
+
+
+def complete_login(request, user, portal):
+    response = start_session(request, user, {"user": user_data(user)}, portal=portal)
+    notify_successful_login(user, portal)
+    return response
+
+
+def login_response(request, user, portal):
+    if not settings.LOGIN_OTP_ENABLED:
+        return complete_login(request, user, portal)
+    try:
+        challenge = create_challenge(user, portal)
+    except ValueError as error:
+        return JsonResponse({"detail": str(error)}, status=400)
+    return JsonResponse(challenge_data(challenge), status=202)

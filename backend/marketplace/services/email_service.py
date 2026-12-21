@@ -1,4 +1,4 @@
-"""Shared transactional login notifications; no authentication or OTP changes."""
+"""Transactional mail delivery and login notifications."""
 import logging
 
 from django.conf import settings
@@ -11,6 +11,37 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 PORTALS = {"admin": "Administrator", "customer": "Customer", "contractor": "Contractor"}
+
+
+class EmailDeliveryError(Exception):
+    pass
+
+
+def send_email(subject, message, recipient, html_message=None):
+    """Reusable transactional email delivery service."""
+    recipient = (recipient or "").strip()
+    if not recipient:
+        raise EmailDeliveryError("A recipient email address is required.")
+    try:
+        validate_email(recipient)
+        sent = send_mail(
+            subject,
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [recipient],
+            fail_silently=False,
+            html_message=html_message,
+        )
+        if sent != 1:
+            raise EmailDeliveryError("Email backend did not confirm delivery.")
+        return sent
+    except EmailDeliveryError:
+        raise
+    except ValidationError as error:
+        raise EmailDeliveryError("Invalid recipient email address.") from error
+    except Exception as error:
+        logger.warning("Transactional email delivery failed")
+        raise EmailDeliveryError("Email delivery failed.") from error
 
 
 def notify_successful_login(user, role):
@@ -44,9 +75,56 @@ def notify_successful_login(user, role):
 
     def deliver():
         try:
-            send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [recipient], fail_silently=False)
-        except Exception:
+            send_email(subject, message, recipient)
+        except EmailDeliveryError:
             # Do not log passwords, tokens, the recipient, or SMTP exception text.
             logger.warning("Login notification delivery failed (user_id=%s, role=%s)", user.pk, role)
+
+    transaction.on_commit(deliver)
+
+def notify_booking_customer(booking, contractor=None):
+    reference = booking.booking_reference
+    if contractor is None:
+        subject = f"Ontract | Booking {reference} confirmed"
+        update = "Our team confirmed your booking. We will email you when a contractor accepts."
+    else:
+        subject = f"Ontract | Contractor accepted booking {reference}"
+        update = (
+            f"{contractor} accepted your booking.\n"
+            f"Mobile: {contractor.phone}\nEmail: {contractor.user.email}"
+        )
+    message = (
+        f"Hello {booking.customer},\n\n{update}\n\n"
+        f"Booking: {reference}\nService: {booking.service.name}\n"
+        f"Scheduled for {booking.scheduled_date:%d %b %Y} at {booking.scheduled_time:%I:%M %p} IST\n\n"
+        "Open My bookings in your customer portal and select Track booking for updates."
+    )
+    recipient = booking.customer.user.email or booking.customer.email
+    _send_booking_email(booking.pk, subject, message, recipient)
+
+
+def notify_assigned_contractor(booking, contractor):
+    subject = f"Ontract | Booking {booking.booking_reference} assigned to you"
+    details = f"Work details: {booking.specifications}\n" if booking.specifications else ""
+    message = (
+        f"Hello {contractor},\n\n"
+        f"You have been assigned booking {booking.booking_reference}.\n\n"
+        f"Service: {booking.service.name}\n{details}"
+        f"Scheduled for {booking.scheduled_date:%d %b %Y} at {booking.scheduled_time:%I:%M %p} IST\n"
+        f"Service address: {booking.address}\n\n"
+        f"Customer: {booking.customer}\nMobile: {booking.phone}\n"
+        f"Email: {booking.customer.user.email or booking.customer.email}\n\n"
+        "Sign in to your contractor portal to accept or decline this booking."
+    )
+    _send_booking_email(booking.pk, subject, message, contractor.user.email)
+
+
+def _send_booking_email(booking_id, subject, message, recipient):
+
+    def deliver():
+        try:
+            send_email(subject, message, recipient)
+        except EmailDeliveryError:
+            logger.warning("Booking notification failed (booking_id=%s)", booking_id)
 
     transaction.on_commit(deliver)
