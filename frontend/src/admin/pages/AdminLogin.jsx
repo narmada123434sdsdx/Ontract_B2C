@@ -5,7 +5,7 @@ export default function AdminLogin({signIn, error, busy}) {
         <h1>Welcome back</h1>
         <p>Sign in with your administrator account.</p>
         <form onSubmit={signIn}>
-            <label>Admin username<input name="username" autoComplete="username" maxLength={150} required placeholder="Enter username"/></label>
+            <label>Username or email<input name="username" autoComplete="username" maxLength={254} required placeholder="Username or email"/></label>
             <label>Password<input type="password" name="password" autoComplete="current-password" required/></label>
             {error&&<div className="ad-error" role="alert">{error}</div>}
             <button className="ad-primary" disabled={busy}>{busy?"Please wait…":"Sign in to dashboard"}</button>

@@ -3,7 +3,7 @@ import { store } from "../redux/store";
 import { clearSession } from "../redux/authActions";
 
 const credentials =
-    /^(?:login|register|admin\/login|contractor\/login)\/$/;
+    /^(?:login|register|admin\/login|contractor\/login|otp\/verify|otp\/resend)\/$/;
 
 const sessionEndpoint =
     /^(?:(?:admin|contractor)\/)?session\/$/;

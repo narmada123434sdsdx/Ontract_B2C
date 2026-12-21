@@ -6,7 +6,7 @@ from django.db import transaction
 
 from ..models import BookingOrder, Service
 from . import booking_service, availability_service
-from .service_errors import WorkflowError
+from ..exceptions import WorkflowError
 
 
 def request_hash(data):

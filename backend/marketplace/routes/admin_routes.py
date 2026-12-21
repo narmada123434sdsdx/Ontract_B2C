@@ -1,20 +1,22 @@
-from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import Http404, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie, csrf_protect
 from django.views.decorators.http import require_POST
-from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from ..request_serializers import (
+    AdminCreateSerializer,
+    AssignmentSerializer,
+    CategorySelectionSerializer,
+    ContractorApplicationReviewSerializer,
+)
 from ..models import Contractor
 from ..serializers import AdminServiceSerializer, BookingSerializer, CategorySerializer
-from ..services import account_service, admin_service, booking_service, catalog_service
-from ..services.contractor_categories import category_payload, CategorySelectionSerializer
-from ..services.email_service import notify_successful_login
-from ..services.service_errors import RecordNotFound, WorkflowError
-from ..jwt_sessions import start_session
-from .request_helpers import portal_session, IsMarketplaceAdmin, body, service_error_response, user_data
+from ..services import admin_service, catalog_service
+from ..contractor_categories import category_payload
+from ..exceptions import RecordNotFound, WorkflowError
+from .request_helpers import login_response, portal_session, IsMarketplaceAdmin, body, service_error_response
 
 
 @require_POST
@@ -22,31 +24,16 @@ from .request_helpers import portal_session, IsMarketplaceAdmin, body, service_e
 def admin_sign_in(request):
     data = body(request)
     user = admin_service.authenticate_admin(
-        request, data.get("username"), data.get("password")
+        request, data.get("username") or data.get("email"), data.get("password")
     )
     if not user:
         return JsonResponse({"detail": "Invalid administrator credentials."}, status=403)
-    response = start_session(request, user, {"user": user_data(user)})
-    notify_successful_login(user, "admin")
-    return response
+    return login_response(request, user, "admin")
 
 
 @ensure_csrf_cookie
 def admin_session(request):
     return portal_session(request, IsMarketplaceAdmin())
-
-
-class AdminCreateSerializer(serializers.Serializer):
-    username = serializers.CharField(max_length=150)
-    name = serializers.CharField(max_length=150)
-    email = serializers.EmailField(max_length=254)
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
-
-    def create(self, validated_data):
-        try:
-            return admin_service.create_admin(**validated_data)
-        except ValidationError as error:
-            raise serializers.ValidationError(error.messages)
 
 
 @api_view(["POST"])
@@ -284,10 +271,6 @@ def admin_contractor_applications(request):
     ])
 
 
-class ContractorApplicationReviewSerializer(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["approve", "deny"])
-
-
 @api_view(["POST"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_review_contractor_application(request, pk):
@@ -333,8 +316,6 @@ def admin_contractor_categories(request, pk):
 @api_view(["POST"])
 @permission_classes([IsMarketplaceAdmin])
 def admin_assign(request, pk):
-    class AssignmentSerializer(serializers.Serializer):
-        contractor_id = serializers.IntegerField(min_value=1, required=False)
 
     serializer = AssignmentSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)

@@ -8,6 +8,7 @@ import ContractorNavbar from "./components/ContractorNavbar";
 import ContractorSidebar from "./components/ContractorSidebar";
 import ContractorLogin from "./pages/ContractorLogin";
 import ContractorSignup from "./pages/ContractorSignup";
+import OtpVerification from "../shared/OtpVerification";
 
 export default function ContractorPortal() {
     const dispatch = useDispatch();
@@ -32,6 +33,7 @@ export default function ContractorPortal() {
     const [filter, setFilter] = useState("ALL");
     const [categories, setCategories] = useState([]);
     const [submitted, setSubmitted] = useState(false);
+    const [otpChallenge, setOtpChallenge] = useState(null);
 
     const isSignup =
         window.location.pathname === "/contractor/signup";
@@ -92,6 +94,11 @@ export default function ContractorPortal() {
                 )
             );
 
+            if (r.challengeId) {
+                setOtpChallenge(r);
+                return;
+            }
+
             setUser(r.user);
 
             history.replaceState(
@@ -104,6 +111,43 @@ export default function ContractorPortal() {
 
         } catch (e) {
             setError(e.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function verifyOtp(event) {
+        event.preventDefault();
+        if (busy || !otpChallenge) return;
+        setBusy(true);
+        setError("");
+        try {
+            const data = new FormData(event.currentTarget);
+            const result = await api("otp/verify/", {
+                challengeId: otpChallenge.challengeId,
+                otp: data.get("otp"),
+            });
+            setOtpChallenge(null);
+            setUser(result.user);
+            history.replaceState(null, "", "/contractor/dashboard");
+            await load();
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function resendOtp() {
+        if (busy || !otpChallenge) return;
+        setBusy(true);
+        setError("");
+        try {
+            setOtpChallenge(await api("otp/resend/", {
+                challengeId: otpChallenge.challengeId,
+            }));
+        } catch (requestError) {
+            setError(requestError.message);
         } finally {
             setBusy(false);
         }
@@ -214,11 +258,26 @@ export default function ContractorPortal() {
                 submitted={submitted}
             />
         ) : (
-            <ContractorLogin
-                login={login}
-                error={error}
-                busy={busy}
-            />
+            otpChallenge ? (
+                <div className="ad-login">
+                    <div className="ad-login-card">
+                        <OtpVerification
+                            challenge={otpChallenge}
+                            verify={verifyOtp}
+                            resend={resendOtp}
+                            cancel={() => { setOtpChallenge(null); setError(""); }}
+                            error={error}
+                            busy={busy}
+                        />
+                    </div>
+                </div>
+            ) : (
+                <ContractorLogin
+                    login={login}
+                    error={error}
+                    busy={busy}
+                />
+            )
         );
     }
 

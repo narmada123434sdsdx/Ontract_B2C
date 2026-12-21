@@ -18,6 +18,7 @@ import {
 } from "./components/bookingWorkflow";
 
 import AdminLogin from "./pages/AdminLogin";
+import OtpVerification from "../shared/OtpVerification";
 import AdminUsers from "./pages/AdminUsers";
 import ContractorApplications from "./pages/ContractorApplications";
 import ContractorManagement from "./pages/ContractorManagement";
@@ -46,7 +47,8 @@ const sections = [
   "Admins",
 ];
 
-const adminSectionPath = (name) => "/admin/" + name.toLowerCase();
+const adminSectionPath = (name) =>
+  "/admin/" + name.toLowerCase();
 
 function sectionFromUrl(pathname = window.location.pathname) {
   const path = pathname.replace(/\/+$/, "");
@@ -85,6 +87,7 @@ export default function AdminPortal() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
+  const [otpChallenge, setOtpChallenge] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState("");
@@ -260,11 +263,52 @@ export default function AdminPortal() {
         Object.fromEntries(new FormData(e.currentTarget)),
       );
 
+      if (r.challengeId) {
+        setOtpChallenge(r);
+        return;
+      }
+
       window.history.replaceState(null, "", adminSectionPath(section));
 
       setUser(r.user);
     } catch (e) {
       setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyOtp(event) {
+    event.preventDefault();
+    if (busy || !otpChallenge) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = new FormData(event.currentTarget);
+      const result = await api("otp/verify/", {
+        challengeId: otpChallenge.challengeId,
+        otp: data.get("otp"),
+      });
+      setOtpChallenge(null);
+      window.history.replaceState(null, "", adminSectionPath(section));
+      setUser(result.user);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendOtp() {
+    if (busy || !otpChallenge) return;
+    setBusy(true);
+    setError("");
+    try {
+      setOtpChallenge(await api("otp/resend/", {
+        challengeId: otpChallenge.challengeId,
+      }));
+    } catch (requestError) {
+      setError(requestError.message);
     } finally {
       setBusy(false);
     }
@@ -451,7 +495,22 @@ export default function AdminPortal() {
   }
 
   if (!user) {
-    return <AdminLogin signIn={signIn} error={error} busy={busy} />;
+    return otpChallenge ? (
+      <div className="ad-login">
+        <div className="ad-login-card">
+          <OtpVerification
+            challenge={otpChallenge}
+            verify={verifyOtp}
+            resend={resendOtp}
+            cancel={() => { setOtpChallenge(null); setError(""); }}
+            error={error}
+            busy={busy}
+          />
+        </div>
+      </div>
+    ) : (
+      <AdminLogin signIn={signIn} error={error} busy={busy} />
+    );
   }
 
   // =======================================================
@@ -603,6 +662,7 @@ export default function AdminPortal() {
       </>,
     );
   }
+
 
   // =======================================================
   // CONTRACTOR APPLICATION MANAGEMENT

@@ -38,8 +38,8 @@ def token_response(data, status=200):
     return response
 
 
-def read_claims(request, kind):
-    portal = request_portal(request)
+def read_claims(request, kind, portal=None):
+    portal = portal or request_portal(request)
     cookie = cookie_name(portal, kind)
     value = request.COOKIES.get(cookie)
     if not value:
@@ -100,15 +100,16 @@ def set_tokens(response, session, portal):
     return response
 
 
-def revoke(request):
-    claims = read_claims(request, "refresh") or read_claims(request, "access")
+def revoke(request, portal=None):
+    claims = read_claims(request, "refresh", portal) or read_claims(request, "access", portal)
     if claims:
         JWTSession.objects.filter(id=claims["sid"]).delete()
 
 
 @transaction.atomic
-def start_session(request, user, data, status=200):
-    revoke(request)
+def start_session(request, user, data, status=200, portal=None):
+    portal = portal or request_portal(request)
+    revoke(request, portal)
     session = JWTSession.objects.create(
         user=user, password_hash=user.get_session_auth_hash(),
         expires_at=timezone.now() + timedelta(seconds=settings.JWT_SESSION_SECONDS),
@@ -117,7 +118,11 @@ def start_session(request, user, data, status=200):
     if user.is_staff:
         get_user_model().objects.filter(pk=user.pk).update(last_login=timezone.now())
     rotate_token(request)
-    return set_tokens(token_response({**data, "sessionId": str(session.pk)}, status), session, request_portal(request))
+    return set_tokens(
+        token_response({**data, "sessionId": str(session.pk)}, status),
+        session,
+        portal,
+    )
 
 
 @transaction.atomic

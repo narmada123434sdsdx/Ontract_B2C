@@ -20,15 +20,16 @@ from rest_framework.response import Response
 
 from ..serializers import (
     BookingSerializer,
+    CustomerBookingSerializer,
     CategorySerializer,
     ServiceSerializer,
 )
 
 from ..services import customer_service, catalog_service
 
-from ..services.email_service import notify_successful_login
 
-from ..services.service_errors import (
+
+from ..exceptions import (
     RecordNotFound,
     WorkflowError,
 )
@@ -40,6 +41,7 @@ from ..jwt_sessions import (
 )
 
 from .request_helpers import (
+    login_response,
     portal_session,
     IsCustomer,
     body,
@@ -113,29 +115,18 @@ def sign_in(request):
 
     user = customer_service.authenticate_customer(
         request,
-        data.get("email"),
+        data.get("username") or data.get("email"),
         data.get("password"),
     )
 
     if user is None:
 
         return JsonResponse(
-            {"detail": "Invalid email or password."},
+            {"detail": "Invalid username, email or password."},
             status=401,
         )
 
-    response = start_session(
-        request,
-        user,
-        {"user": user_data(user)},
-    )
-
-    notify_successful_login(
-        user,
-        "customer",
-    )
-
-    return response
+    return login_response(request, user, "customer")
 
 
 # =========================================================
@@ -234,7 +225,7 @@ def bookings(request):
         )
 
         return Response(
-            BookingSerializer(
+            CustomerBookingSerializer(
                 rows,
                 many=True,
             ).data

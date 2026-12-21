@@ -52,28 +52,37 @@ def create_admin(username, name, email, password):
     return account_repository.create_admin(username, full_name, normalized_email, password)
 
 
-def authenticate_customer(request, email, password):
-    if not isinstance(email, str) or not isinstance(password, str):
+def _authenticate_identifier(request, identifier, password):
+    if not isinstance(identifier, str) or not isinstance(password, str):
         return None
-    user = authenticate(request, username=email.strip().lower(), password=password)
+    identifier = identifier.strip()
+    if not identifier or len(identifier) > 254:
+        return None
+    users = get_user_model().objects
+    username = identifier
+    if "@" in identifier and not users.filter(username=identifier).exists():
+        matches = list(users.filter(email__iexact=identifier).values_list("username", flat=True)[:2])
+        if len(matches) == 1:
+            username = matches[0]
+    return authenticate(request, username=username, password=password)
+
+
+def authenticate_customer(request, identifier, password):
+    user = _authenticate_identifier(request, identifier, password)
     if user is None or user.is_staff or account_repository.has_contractor_profile(user) or not account_repository.has_customer_profile(user):
         return None
     return user
 
 
-def authenticate_admin(request, username, password):
-    if not isinstance(username, str) or not isinstance(password, str):
-        return None
-    user = authenticate(request, username=username.strip(), password=password)
+def authenticate_admin(request, identifier, password):
+    user = _authenticate_identifier(request, identifier, password)
     if not user or not user.is_active or not user.is_staff or not account_repository.has_admin_profile(user):
         return None
     return user
 
 
-def authenticate_contractor(request, email, password):
-    if not isinstance(email, str) or not isinstance(password, str):
-        return None
-    user = authenticate(request, username=email.strip().lower(), password=password)
+def authenticate_contractor(request, identifier, password):
+    user = _authenticate_identifier(request, identifier, password)
     if user is None or user.is_staff or not account_repository.has_contractor_profile(user):
         return None
     return user

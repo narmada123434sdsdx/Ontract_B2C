@@ -2,6 +2,7 @@ from django.core.exceptions import ImproperlyConfigured
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from marketplace import constants
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
@@ -61,17 +62,31 @@ DEMO_PAYMENTS_ENABLED = DEBUG and os.environ.get("DEMO_PAYMENTS_ENABLED", "true"
 # Login notifications: console backend is safe for local demonstration.
 # Configure SMTP in .env to enable real delivery; never commit credentials.
 LOGIN_EMAIL_ENABLED = os.environ.get("LOGIN_EMAIL_ENABLED", "false").lower() == "true"
-EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
-EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
-EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").lower() == "true"
-EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() == "true"
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND",
+    "marketplace.email_backend.VerifyingSMTPEmailBackend"
+    if os.environ.get("SMTP_HOST")
+    else "django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = os.environ.get("SMTP_HOST") or os.environ.get("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("SMTP_PORT") or os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("SMTP_USER") or os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("SMTP_PASSWORD") or os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("SMTP_USE_TLS", os.environ.get("EMAIL_USE_TLS", "true")).lower() == "true"
+EMAIL_USE_SSL = os.environ.get("SMTP_USE_SSL", os.environ.get("EMAIL_USE_SSL", "false")).lower() == "true"
+SMTP_SSL_VERIFY = os.environ.get("SMTP_SSL_VERIFY", "true").lower() == "true"
 EMAIL_TIMEOUT = 5
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER or "ontract@localhost"
+DEFAULT_FROM_EMAIL = os.environ.get("FROM_EMAIL") or os.environ.get("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER or "ontract@localhost"
 if EMAIL_USE_TLS and EMAIL_USE_SSL:
     raise ImproperlyConfigured("Enable either EMAIL_USE_TLS or EMAIL_USE_SSL, not both.")
+
+# Login OTP
+STORE_DEBUG_OTP = os.environ.get("STORE_DEBUG_OTP", "false").lower() == "true"
+LOGIN_OTP_ENABLED = os.environ.get("LOGIN_OTP_ENABLED", "true").lower() == "true"
+OTP_LENGTH = int(os.environ.get("OTP_LENGTH", constants.OTP_LENGTH))
+OTP_VALIDITY_SECONDS = int(os.environ.get("OTP_VALIDITY_SECONDS", constants.OTP_VALIDITY_SECONDS))
+OTP_MAX_ATTEMPTS = int(os.environ.get("OTP_MAX_ATTEMPTS", constants.OTP_MAX_ATTEMPTS))
+OTP_RESEND_COOLDOWN_SECONDS = int(os.environ.get("OTP_RESEND_COOLDOWN_SECONDS", constants.OTP_RESEND_COOLDOWN_SECONDS))
 
 
 # ---------------------------------------------------------

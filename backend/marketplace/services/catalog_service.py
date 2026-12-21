@@ -5,7 +5,7 @@ from django.core.files.storage import default_storage
 from django.db import transaction
 
 from ..repositories import catalog_repository
-from .catalog_media_service import (
+from ..utils.images import (
     IMAGE_CONFIG,
     process_catalog_image,
 )

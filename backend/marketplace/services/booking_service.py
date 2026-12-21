@@ -1,12 +1,13 @@
 from datetime import datetime, time
 
 from django.db import transaction
+from .email_service import notify_booking_customer
 from django.utils import timezone
 from . import availability_service
 
 from ..repositories import booking_repository
 from ..models import Booking
-from .service_errors import RecordNotFound, WorkflowError
+from ..exceptions import RecordNotFound, WorkflowError
 
 
 def customer_bookings(customer):
@@ -68,6 +69,8 @@ def set_admin_booking_status(pk, status):
             raise WorkflowError("Invalid booking status transition.")
         booking.status = status
         booking_repository.save_booking(booking, ["status"])
+        if status == "CONFIRMED":
+            notify_booking_customer(booking)
         if status == "CANCELLED":
             booking_repository.change_assignment_statuses(
                 booking, ["ASSIGNED", "IN_PROGRESS"], "CANCELLED"

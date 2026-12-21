@@ -6,6 +6,7 @@ from django.utils import timezone
 from .jwt_sessions import ACCESS_COOKIE, REFRESH_COOKIE, cookie_name
 from .models import Category, Service, Booking, Customer, AdminProfile, Contractor
 
+@override_settings(LOGIN_OTP_ENABLED=False)
 class MarketplaceTests(TestCase):
     def setUp(self):
         cat = Category.objects.create(name="Cleaning", icon="clean")
@@ -15,6 +16,25 @@ class MarketplaceTests(TestCase):
     def post(self, path, data, client=None):
         c = client or self.client
         return c.post(path, json.dumps(data), content_type="application/json", HTTP_X_CSRFTOKEN=c.cookies["csrftoken"].value)
+    @override_settings(LOGIN_EMAIL_ENABLED=False)
+    def test_login_identifiers(self):
+        for role, path in (("customer", "/api/login/"), ("contractor", "/api/contractor/login/"),
+                           ("admin", "/api/admin/login/")):
+            user = get_user_model().objects.create_user(
+                username=role + "User", email=role + "@example.com",
+                password="Example!Pass4589", is_staff=role == "admin",
+            )
+            if role == "customer":
+                Customer.objects.get_or_create(user=user)
+            elif role == "contractor":
+                Contractor.objects.create(user=user, category=self.service.category, phone="9876543210")
+            for key, value in (("username", user.username), ("username", user.email.upper()), ("email", user.email)):
+                with self.subTest(role=role, value=value):
+                    client = Client(enforce_csrf_checks=True)
+                    client.get("/api/session/")
+                    response = self.post(path, {key: value, "password": "Example!Pass4589"}, client)
+                    self.assertEqual(response.status_code, 200, response.content)
+
     def create_available_contractor(self):
         user = get_user_model().objects.create_user(
             username="available-contractor@example.com",
@@ -268,7 +288,10 @@ class MarketplaceTests(TestCase):
         self.assertEqual(response.status_code, 405)
         self.assertFalse(User.objects.filter(username="bypass@example.com").exists())
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", LOGIN_EMAIL_ENABLED=False)
     def test_contractor_assignment_and_access(self):
+        from django.core import mail
+        from .serializers import CustomerBookingSerializer
         from datetime import time
         from .models import Contractor
         User = get_user_model()
@@ -291,8 +314,22 @@ class MarketplaceTests(TestCase):
         b=Booking.objects.create(customer=Customer.objects.create(user=customer,full_name=customer.username,email=customer.email),service=self.service,price=500,provider_amount=400,commission_amount=100,commission_percent=20,scheduled_date=timezone.localdate()+timedelta(days=1),scheduled_time=time(10),address="House 12, Hyderabad",phone="9876543210")
         assign=f"/api/admin/bookings/{b.pk}/assign/"
         self.assertEqual(self.post(assign,{"contractor_id":c1}).status_code,400)
-        self.assertEqual(self.post(f"/api/admin/bookings/{b.pk}/status/",{"status":"CONFIRMED"}).status_code,200)
-        self.assertEqual(self.post(assign,{"contractor_id":c1}).status_code,200)
+        before = len(mail.outbox)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(f"/api/admin/bookings/{b.pk}/status/",{"status":"CONFIRMED"}).status_code,200)
+        self.assertEqual(len(mail.outbox), before + 1)
+        self.assertEqual(mail.outbox[-1].to, [customer.email])
+        self.assertIn("confirmed", mail.outbox[-1].subject)
+        self.assertNotIn("partner1@example.com", mail.outbox[-1].body)
+        before = len(mail.outbox)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(assign,{"contractor_id":c1}).status_code,200)
+        self.assertEqual(len(mail.outbox), before + 1)
+        assignment_email = mail.outbox[-1]
+        self.assertEqual(assignment_email.to, ["partner1@example.com"])
+        self.assertIn(b.booking_reference, assignment_email.subject)
+        for detail in (b.service.name, b.address, b.phone, customer.email, "10:00 AM IST"):
+            self.assertIn(detail, assignment_email.body)
         self.assertEqual(self.client.get("/api/admin/customers/").json()[0]["id"],customer.id)
         self.assertEqual(len(self.client.get("/api/admin/customers/").json()),1)
         worker=Client(enforce_csrf_checks=True)
@@ -307,10 +344,19 @@ class MarketplaceTests(TestCase):
         self.assertEqual(len(worker.get("/api/contractor/jobs/").json()),1)
         self.assertEqual(self.post(action,{"action":"reject"},worker).status_code,200)
         self.assertEqual(worker.get("/api/contractor/jobs/").json(),[])
-        self.assertEqual(self.post(assign,{}).status_code,200)
+        before = len(mail.outbox)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(assign,{}).status_code,200)
+        self.assertEqual(len(mail.outbox), before + 1)
+        assignment_email = mail.outbox[-1]
+        self.assertEqual(assignment_email.to, ["partner2@example.com"])
+        self.assertIn(b.booking_reference, assignment_email.subject)
+        for detail in (b.service.name, b.address, b.phone, customer.email, "10:00 AM IST"):
+            self.assertIn(detail, assignment_email.body)
 
         b.refresh_from_db()
         self.assertEqual(b.contractor_id, c2)
+        self.assertIsNone(CustomerBookingSerializer(b).data["contractor_contact"])
 
         # Rejected contractor cannot access the reassigned job.
         self.assertEqual(
@@ -328,12 +374,19 @@ class MarketplaceTests(TestCase):
         ).status_code, 200)
 
         self.assertEqual(self.post(action,{"action":"complete"},worker).status_code,400)
-        self.assertEqual(self.post(action,{"action":"accept"},worker).json()["status"],"IN_PROGRESS")
+        before = len(mail.outbox)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(action,{"action":"accept"},worker).json()["status"],"IN_PROGRESS")
+        self.assertEqual(len(mail.outbox), before + 1)
+        self.assertEqual(mail.outbox[-1].to, [customer.email])
+        self.assertIn("partner2@example.com", mail.outbox[-1].body)
+        self.assertIn("9876543210", mail.outbox[-1].body)
         self.assertEqual(self.post(action,{"action":"complete"},worker).json()["status"],"SERVICE_COMPLETED")
         buyer=Client(enforce_csrf_checks=True)
         buyer.get("/api/session/")
         self.assertEqual(self.post("/api/login/", {"email": customer.email, "password": "Customer!4589"}, buyer).status_code, 200)
         self.assertEqual(buyer.get("/api/bookings/").json()[0]["status"],"SERVICE_COMPLETED")
+        self.assertEqual(buyer.get("/api/bookings/").json()[0]["contractor_contact"]["email"], "partner2@example.com")
         settle=f"/api/admin/bookings/{b.pk}/settle-demo/"
         pay=f"/api/bookings/{b.pk}/pay-demo/"
         self.assertEqual(self.post(settle,{}).status_code,400)
@@ -443,3 +496,174 @@ class MarketplaceTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(cookie_name("admin", "access"), response.cookies)
         self.assertEqual(self.client.get("/api/admin/overview/").status_code, 200)
+
+    @override_settings(
+        LOGIN_OTP_ENABLED=True,
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
+    def test_customer_login_requires_valid_otp(self):
+        from unittest.mock import patch
+        from .models import Customer, LoginOTPChallenge
+
+        user = get_user_model().objects.create_user(
+            username="otp-customer@example.com",
+            email="otp-customer@example.com",
+            password="Strong!Otp4589",
+        )
+        Customer.objects.create(
+            user=user,
+            full_name="OTP Customer",
+            email=user.email,
+        )
+
+        with patch("marketplace.services.otp_service.generate_otp", return_value="123456"):
+            login = self.post("/api/login/", {
+                "email": user.email,
+                "password": "Strong!Otp4589",
+            })
+
+        self.assertEqual(login.status_code, 202, login.content)
+        self.assertNotIn("developmentOtp", login.json())
+        challenge_id = login.json()["challengeId"]
+        challenge = LoginOTPChallenge.objects.get(id=challenge_id)
+        self.assertEqual(challenge.email, user.email)
+        self.assertNotEqual(challenge.otp_hash, "123456")
+        self.assertIsNone(challenge.otp_code)
+        self.assertNotIn("user", login.json())
+        self.assertEqual(
+            self.post("/api/otp/verify/", {
+                "challengeId": challenge_id,
+                "otp": "000000",
+            }).status_code,
+            400,
+        )
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.attempts, 1)
+        resend = self.post("/api/otp/resend/", {"challengeId": challenge_id})
+        self.assertEqual(resend.status_code, 429)
+        verified = self.post("/api/otp/verify/", {
+            "challengeId": challenge_id,
+            "otp": "123456",
+        })
+        self.assertEqual(verified.status_code, 200, verified.content)
+        self.assertIn("user", verified.json())
+        self.assertIn(cookie_name("customer", "access"), verified.cookies)
+        self.assertFalse(LoginOTPChallenge.objects.filter(id=challenge_id).exists())
+
+    @override_settings(
+        LOGIN_OTP_ENABLED=True,
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
+    def test_expired_login_otp_is_rejected(self):
+        from unittest.mock import patch
+        from .models import LoginOTPChallenge
+
+        user = get_user_model().objects.create_superuser(
+            username="otp-admin",
+            email="otp-admin@example.com",
+            password="Strong!OtpAdmin4589",
+        )
+        with patch("marketplace.services.otp_service.generate_otp", return_value="654321"):
+            login = self.post("/api/admin/login/", {
+                "username": user.username,
+                "password": "Strong!OtpAdmin4589",
+            })
+        self.assertEqual(login.status_code, 202, login.content)
+        challenge = LoginOTPChallenge.objects.get(id=login.json()["challengeId"])
+        challenge.expires_at = timezone.now() - timedelta(seconds=1)
+        challenge.save(update_fields=["expires_at"])
+
+        expired = self.post("/api/otp/verify/", {
+            "challengeId": str(challenge.id),
+            "otp": "654321",
+        })
+        self.assertEqual(expired.status_code, 400)
+        self.assertNotIn(cookie_name("admin", "access"), expired.cookies)
+        self.assertFalse(LoginOTPChallenge.objects.filter(id=challenge.id).exists())
+
+    @override_settings(DEBUG=True, STORE_DEBUG_OTP=True)
+    def test_failed_otp_delivery_clears_code(self):
+        from unittest.mock import patch
+        from .services.otp_service import create_challenge
+
+        customer = get_user_model().objects.create_user(
+            username="failed-delivery", email="failed-delivery@example.com",
+        )
+        with patch("marketplace.services.email_service.send_mail", side_effect=OSError("SMTP down")):
+            challenge = create_challenge(customer, "customer")
+        challenge.refresh_from_db()
+        self.assertFalse(challenge.email_sent)
+        self.assertEqual(challenge.otp_hash, "")
+        self.assertIsNone(challenge.otp_code)
+
+    def test_expired_otp_purge_command_deletes_rows(self):
+        from django.core.management import call_command
+        from .models import LoginOTPChallenge
+
+        user = get_user_model().objects.create_user(
+            username="purge-otp@example.com",
+            email="purge-otp@example.com",
+            password="Strong!Purge4589",
+        )
+        challenge = LoginOTPChallenge.objects.create(
+            user=user,
+            portal="customer",
+            email=user.email,
+            otp_hash="a" * 64,
+            expires_at=timezone.now() - timedelta(seconds=1),
+            resend_available_at=timezone.now(),
+        )
+
+        call_command("purge_expired_otps")
+
+        self.assertFalse(LoginOTPChallenge.objects.filter(id=challenge.id).exists())
+
+    @override_settings(
+        LOGIN_OTP_ENABLED=True,
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        OTP_MAX_ATTEMPTS=5,
+    )
+    def test_invalid_otp_attempts_persist_and_remove_challenge_at_limit(self):
+        from unittest.mock import patch
+        from .models import LoginOTPChallenge
+        from .services.otp_service import create_challenge
+
+        user = get_user_model().objects.create_user(
+            username="attempt-limit@example.com",
+            email="attempt-limit@example.com",
+            password="Strong!Attempts4589",
+        )
+        with patch("marketplace.services.otp_service.generate_otp", return_value="123456"):
+            challenge = create_challenge(user, "customer")
+
+        for attempt in range(5):
+            response = self.post("/api/otp/verify/", {
+                "challengeId": str(challenge.id),
+                "otp": "000000",
+            })
+            self.assertEqual(response.status_code, 429 if attempt == 4 else 400)
+
+        self.assertFalse(LoginOTPChallenge.objects.filter(id=challenge.id).exists())
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    @override_settings(DEBUG=True, STORE_DEBUG_OTP=True)
+    def test_otp_rotation_and_expired_resend(self):
+        from unittest.mock import patch
+        from .models import LoginOTPChallenge
+        from .services.otp_service import create_challenge, resend_challenge, verify_challenge
+
+        user = get_user_model().objects.create_user(username="rotate", email="rotate@example.com")
+        with patch("marketplace.services.otp_service.generate_otp", side_effect=["123456", "654321"]):
+            original = create_challenge(user, "customer")
+            LoginOTPChallenge.objects.filter(pk=original.pk).update(resend_available_at=timezone.now())
+            current = resend_challenge(original.pk)
+        current.refresh_from_db()
+        self.assertEqual(current.otp_code, "654321")
+        self.assertEqual(current.email, user.email)
+        self.assertNotEqual(original.otp_hash, current.otp_hash)
+        with self.assertRaisesMessage(ValueError, "invalid"):
+            verify_challenge(current.pk, "123456")
+        LoginOTPChallenge.objects.filter(pk=current.pk).update(expires_at=timezone.now())
+        with self.assertRaisesMessage(ValueError, "invalid_or_expired"):
+            resend_challenge(current.pk)
+        self.assertFalse(LoginOTPChallenge.objects.filter(pk=current.pk).exists())
