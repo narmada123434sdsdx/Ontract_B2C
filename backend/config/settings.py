@@ -116,3 +116,107 @@ CATALOG_SERVICE_IMAGE_SIZE = (1200, 800)
 CATALOG_BANNER_IMAGE_SIZE = (1600, 1000)
 
 CATALOG_IMAGE_WEBP_QUALITY = 85
+
+# =========================================================
+# PAYMENT GATEWAY CONFIGURATION
+# =========================================================
+
+PAYMENT_GATEWAY = os.getenv(
+    "PAYMENT_GATEWAY", "razorpay"
+).strip().lower()
+
+PAYMENT_MODE = os.getenv(
+    "PAYMENT_MODE", "test"
+).strip().lower()
+
+PAYMENT_CURRENCY = os.getenv(
+    "PAYMENT_CURRENCY", "INR"
+).strip().upper()
+
+RAZORPAY_ENABLED = os.getenv(
+    "RAZORPAY_ENABLED", "false"
+).strip().lower() in ("true", "1", "yes")
+
+RAZORPAY_KEY_ID = os.getenv(
+    "RAZORPAY_KEY_ID", ""
+).strip()
+
+RAZORPAY_KEY_SECRET = os.getenv(
+    "RAZORPAY_KEY_SECRET", ""
+).strip()
+
+RAZORPAY_WEBHOOK_SECRET = os.getenv(
+    "RAZORPAY_WEBHOOK_SECRET", ""
+).strip()
+
+try:
+    RAZORPAY_TIMEOUT_SECONDS = int(
+        os.getenv("RAZORPAY_TIMEOUT_SECONDS", "10")
+    )
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        "RAZORPAY_TIMEOUT_SECONDS must be an integer."
+    ) from exc
+
+
+# =========================================================
+# PAYMENT CONFIGURATION VALIDATION
+# =========================================================
+
+if PAYMENT_GATEWAY != "razorpay":
+    raise ImproperlyConfigured(
+        "Unsupported payment gateway."
+    )
+
+if PAYMENT_MODE not in {"test", "live"}:
+    raise ImproperlyConfigured(
+        "PAYMENT_MODE must be test or live."
+    )
+
+if PAYMENT_CURRENCY != "INR":
+    raise ImproperlyConfigured(
+        "Only INR payments are currently supported."
+    )
+
+if not 1 <= RAZORPAY_TIMEOUT_SECONDS <= 60:
+    raise ImproperlyConfigured(
+        "Razorpay timeout must be between 1 and 60 seconds."
+    )
+
+if RAZORPAY_ENABLED:
+
+    if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET:
+        raise ImproperlyConfigured(
+            "Razorpay credentials are required."
+        )
+
+    expected_prefix = (
+        "rzp_test_" if PAYMENT_MODE == "test"
+        else "rzp_live_"
+    )
+
+    if not RAZORPAY_KEY_ID.startswith(expected_prefix):
+        raise ImproperlyConfigured(
+            "Razorpay key does not match PAYMENT_MODE."
+        )
+
+    if not RAZORPAY_WEBHOOK_SECRET:
+        raise ImproperlyConfigured(
+            "Razorpay webhook secret is required."
+        )
+
+    if DEMO_PAYMENTS_ENABLED:
+        raise ImproperlyConfigured(
+            "Demo payments and Razorpay cannot be "
+            "enabled simultaneously."
+        )
+
+    if not DEBUG and PAYMENT_MODE != "live":
+        raise ImproperlyConfigured(
+            "Production payments require live mode."
+        )
+
+    if DEBUG and PAYMENT_MODE == "live":
+        raise ImproperlyConfigured(
+            "Live payments cannot run in debug mode."
+        )

@@ -1,10 +1,14 @@
 from rest_framework import serializers
 
-from .models import Booking, Category, Service
-from .services import booking_service, catalog_service
+from .models import Booking, Category, Service, HomepageBanner
+
+from .services import (
+    booking_service,
+    catalog_service,
+    homepage_service,
+)
+
 from .exceptions import WorkflowError
-from .models import HomepageBanner
-from .services import homepage_service
 
 
 # =========================================================
@@ -60,7 +64,10 @@ class CategorySerializer(
             "active",
         ]
 
-        read_only_fields = ["id", "image_url"]
+        read_only_fields = [
+            "id",
+            "image_url",
+        ]
 
         extra_kwargs = {
             "icon": {
@@ -225,15 +232,30 @@ class AdminServiceSerializer(
 
 class BookingSerializer(serializers.ModelSerializer):
 
-    booking_reference = serializers.CharField(read_only=True)
-    order_id = serializers.IntegerField(read_only=True, allow_null=True)
-    order_reference = serializers.CharField(read_only=True, allow_null=True)
-    booked_duration_minutes = serializers.IntegerField(read_only=True, allow_null=True)
+    booking_reference = serializers.CharField(
+        read_only=True,
+    )
+
+    order_id = serializers.IntegerField(
+        read_only=True,
+        allow_null=True,
+    )
+
+    order_reference = serializers.CharField(
+        read_only=True,
+        allow_null=True,
+    )
+
+    booked_duration_minutes = serializers.IntegerField(
+        read_only=True,
+        allow_null=True,
+    )
+
     duration_minutes = serializers.SerializerMethodField()
 
     service_name = serializers.CharField(
         source="service.name",
-        read_only=True
+        read_only=True,
     )
 
     service = serializers.PrimaryKeyRelatedField(
@@ -245,21 +267,75 @@ class BookingSerializer(serializers.ModelSerializer):
     settlement_status = serializers.SerializerMethodField()
 
     rating = serializers.SerializerMethodField()
+
     receipt = serializers.SerializerMethodField()
 
-    phone = serializers.RegexField(r"^[0-9]{10}$")
+    phone = serializers.RegexField(
+        r"^[0-9]{10}$"
+    )
+
+    # =====================================================
+    # BOOKING DURATION
+    # =====================================================
 
     def get_duration_minutes(self, b):
-        return b.booked_duration_minutes or b.service.duration_minutes
+
+        return (
+            b.booked_duration_minutes
+            or b.service.duration_minutes
+        )
+
+    # =====================================================
+    # PAYMENT STATUS
+    # =====================================================
 
     def get_payment_status(self, b):
-        return "DEMO_PAID" if hasattr(b, "payment") else "UNPAID"
+
+        payment = getattr(b, "payment", None)
+
+        if payment is None:
+            return "UNPAID"
+
+        if payment.mode == "DEMO":
+            return "DEMO_PAID"
+
+        if payment.mode == "RAZORPAY":
+
+            if payment.gateway_mode == "test":
+                return "TEST_PAID"
+
+            if payment.gateway_mode == "live":
+                return "PAID"
+
+        return "PAYMENT_REVIEW_REQUIRED"
+
+    # =====================================================
+    # SETTLEMENT STATUS
+    # =====================================================
 
     def get_settlement_status(self, b):
-        return "DEMO_SETTLED" if hasattr(b, "settlement") else "PENDING"
+
+        return (
+            "DEMO_SETTLED"
+            if hasattr(b, "settlement")
+            else "PENDING"
+        )
+
+    # =====================================================
+    # CUSTOMER RATING
+    # =====================================================
 
     def get_rating(self, b):
-        return b.review.rating if hasattr(b, "review") else None
+
+        return (
+            b.review.rating
+            if hasattr(b, "review")
+            else None
+        )
+
+    # =====================================================
+    # PAYMENT RECEIPT
+    # =====================================================
 
     def get_receipt(self, b):
 
@@ -268,20 +344,69 @@ class BookingSerializer(serializers.ModelSerializer):
         if (
             b.status not in (
                 Booking.Status.PAID,
-                Booking.Status.COMPLETED
+                Booking.Status.COMPLETED,
             )
             or payment is None
-            or payment.mode != "DEMO"
         ):
             return None
 
+        if payment.mode not in ("DEMO", "RAZORPAY"):
+            return None
+
+        if (
+            payment.mode == "RAZORPAY"
+            and payment.gateway_mode not in ("test", "live")
+        ):
+            return None
+
+        payment_attempt = getattr(
+            payment,
+            "payment_attempt",
+            None,
+        )
+
         return {
             "reference": str(payment.reference),
+
             "mode": payment.mode,
+
+            "gateway_mode": payment.gateway_mode or None,
+
             "amount": str(payment.amount),
-            "paid_at": payment.created_at.isoformat(),
+
+            "currency": payment.currency,
+
+            "paid_at": (
+                payment.captured_at.isoformat()
+                if payment.captured_at
+                else (
+                    payment.created_at.isoformat()
+                    if payment.mode == "DEMO"
+                    else None
+                )
+            ),
+
+            "recorded_at": (
+                payment.created_at.isoformat()
+            ),
+
             "customer_name": str(b.customer),
+
+            "gateway_payment_id": (
+                payment_attempt.gateway_payment_id
+                if payment_attempt
+                else None
+            ),
+
+            "is_test_payment": (
+                payment.mode == "DEMO"
+                or payment.gateway_mode == "test"
+            ),
         }
+
+    # =====================================================
+    # SERIALIZER MODEL CONFIGURATION
+    # =====================================================
 
     class Meta:
 
@@ -327,8 +452,15 @@ class BookingSerializer(serializers.ModelSerializer):
             "commission_percent",
             "commission_amount",
             "provider_amount",
+            "payment_status",
+            "settlement_status",
+            "rating",
             "receipt",
         ]
+
+    # =====================================================
+    # BOOKING VALIDATION
+    # =====================================================
 
     def validate(self, attrs):
 
@@ -344,12 +476,15 @@ class BookingSerializer(serializers.ModelSerializer):
 
         return attrs
 
+    # =====================================================
+    # CREATE BOOKING
+    # =====================================================
+
     def create(self, validated_data):
 
         return booking_service.create_booking(
             validated_data
         )
-
 
 
 # =========================================================
@@ -497,23 +632,59 @@ class AdminHomepageBannerSerializer(
         )
 
 
+# =========================================================
+# CUSTOMER BOOKING SERIALIZER
+# =========================================================
+
 class CustomerBookingSerializer(BookingSerializer):
+
     contractor_contact = serializers.SerializerMethodField()
+
     awaiting_reassignment = serializers.SerializerMethodField()
 
     class Meta(BookingSerializer.Meta):
-        fields = BookingSerializer.Meta.fields + ["contractor_contact", "awaiting_reassignment"]
+
+        fields = BookingSerializer.Meta.fields + [
+            "contractor_contact",
+            "awaiting_reassignment",
+        ]
+
+    # =====================================================
+    # CONTRACTOR REASSIGNMENT STATUS
+    # =====================================================
 
     def get_awaiting_reassignment(self, booking):
-        return booking.status == Booking.Status.CONFIRMED and any(
-            row.status == "REJECTED" for row in booking.assignment_history.all()
+
+        return (
+            booking.status == Booking.Status.CONFIRMED
+            and any(
+                row.status == "REJECTED"
+                for row in booking.assignment_history.all()
+            )
         )
 
+    # =====================================================
+    # CONTRACTOR CONTACT DETAILS
+    # =====================================================
+
     def get_contractor_contact(self, booking):
-        if booking.contractor_id and booking.status in (
-            Booking.Status.IN_PROGRESS, Booking.Status.SERVICE_COMPLETED,
-            Booking.Status.PAID, Booking.Status.COMPLETED,
+
+        if (
+            booking.contractor_id
+            and booking.status in (
+                Booking.Status.IN_PROGRESS,
+                Booking.Status.SERVICE_COMPLETED,
+                Booking.Status.PAID,
+                Booking.Status.COMPLETED,
+            )
         ):
+
             contractor = booking.contractor
-            return {"name": str(contractor), "phone": contractor.phone, "email": contractor.user.email}
+
+            return {
+                "name": str(contractor),
+                "phone": contractor.phone,
+                "email": contractor.user.email,
+            }
+
         return None
