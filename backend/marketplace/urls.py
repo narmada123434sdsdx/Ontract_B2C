@@ -10,6 +10,8 @@ from .routes import (
     payment_routes,
     contractor_management_routes,
     otp_routes,
+    customer_profile_routes,
+
 )
 
 
@@ -39,6 +41,7 @@ urlpatterns = [
         customer_routes.cancel,
     ),
     path("bookings/cart/", cart_routes.checkout_cart),
+    path("profile/", customer_profile_routes.customer_profile_details),
 ]
 
 

@@ -81,7 +81,7 @@ if EMAIL_USE_TLS and EMAIL_USE_SSL:
     raise ImproperlyConfigured("Enable either EMAIL_USE_TLS or EMAIL_USE_SSL, not both.")
 
 # Login OTP
-STORE_DEBUG_OTP = os.environ.get("STORE_DEBUG_OTP", "false").lower() == "true"
+STORE_DEBUG_OTP = DEBUG and os.environ.get("STORE_DEBUG_OTP", "false").lower() == "true"
 LOGIN_OTP_ENABLED = os.environ.get("LOGIN_OTP_ENABLED", "true").lower() == "true"
 OTP_LENGTH = int(os.environ.get("OTP_LENGTH", constants.OTP_LENGTH))
 OTP_VALIDITY_SECONDS = int(os.environ.get("OTP_VALIDITY_SECONDS", constants.OTP_VALIDITY_SECONDS))
