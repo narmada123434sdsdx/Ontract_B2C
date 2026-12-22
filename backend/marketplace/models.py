@@ -211,6 +211,7 @@ class AdminProfile(models.Model):
 # =========================================================
 
 class Customer(models.Model):
+    saved_address = models.CharField(max_length=300, blank=True, default="")
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         primary_key=True,

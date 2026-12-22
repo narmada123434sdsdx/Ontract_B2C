@@ -82,6 +82,25 @@ def notify_successful_login(user, role):
 
     transaction.on_commit(deliver)
 
+def notify_contractor_approved(user):
+    subject = "Your Ontract contractor profile has been approved"
+    message = (
+        f"Hello {user.first_name or user.username},\n\n"
+        "Your contractor profile has been approved and your account is now active. "
+        "You can sign in to the Ontract contractor portal with the email address "
+        "and password you used to register.\n\n"
+        "Welcome to Ontract!\nThe Ontract Team"
+    )
+
+    def deliver():
+        try:
+            send_email(subject, message, user.email)
+        except EmailDeliveryError:
+            logger.warning("Contractor approval email failed (user_id=%s)", user.pk)
+
+    transaction.on_commit(deliver)
+
+
 def notify_booking_customer(booking, contractor=None):
     reference = booking.booking_reference
     if contractor is None:

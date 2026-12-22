@@ -54,6 +54,18 @@ from .request_helpers import (
 # CUSTOMER SESSION
 # =========================================================
 
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def save_address(request):
+    address = request.data.get("address") if isinstance(request.data, dict) else None
+    if not isinstance(address, str) or not 10 <= len(address.strip()) <= 300:
+        return Response({"detail": "Enter a service address of 10 to 300 characters."}, status=400)
+    customer = request.user.customer_profile
+    customer.saved_address = address.strip()
+    customer.save(update_fields=["saved_address"])
+    return Response({"saved_address": customer.saved_address})
+
+
 @ensure_csrf_cookie
 def session_info(request):
 

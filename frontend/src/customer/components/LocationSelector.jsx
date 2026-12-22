@@ -1,25 +1,31 @@
 import React, { useId, useState } from "react";
 
-export default function LocationSelector({ location = "", onLocationChange }) {
+export default function LocationSelector({ location = "", onLocationChange, disabled, onSignIn }) {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
   const inputId = useId();
   const panelId = useId();
 
   function openSelector() {
+    setError("");
     setDraft(location);
     setIsOpen(true);
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
 
     const nextLocation = draft.trim();
 
-    if (!nextLocation) return;
-
-    onLocationChange(nextLocation);
-    setIsOpen(false);
+    if (disabled || nextLocation.length < 10) return;
+    setError("");
+    try {
+      await onLocationChange(nextLocation);
+      setIsOpen(false);
+    } catch (err) {
+      setError(err.message || "Unable to save your address. Please try again.");
+    }
   }
 
   return (
@@ -34,9 +40,11 @@ export default function LocationSelector({ location = "", onLocationChange }) {
       <button
         type="button"
         className="oc-location-trigger"
+        disabled={disabled}
         aria-expanded={isOpen}
         aria-controls={panelId}
         onClick={() => {
+          if (onSignIn) return onSignIn();
           if (isOpen) {
             setIsOpen(false);
           } else {
@@ -58,8 +66,8 @@ export default function LocationSelector({ location = "", onLocationChange }) {
         </svg>
 
         <span className="oc-location-text">
-          <small>Your location</small>
-          <strong>{location || "Select location"}</strong>
+          <small>Service address</small>
+          <strong>{location || "Add address"}</strong>
         </span>
 
         <span aria-hidden="true">⌄</span>
@@ -68,7 +76,7 @@ export default function LocationSelector({ location = "", onLocationChange }) {
       {isOpen && (
         <div id={panelId} className="oc-location-panel">
           <div className="oc-location-heading">
-            <h3>Choose your location</h3>
+            <h3>Save your address</h3>
 
             <button
               type="button"
@@ -79,27 +87,31 @@ export default function LocationSelector({ location = "", onLocationChange }) {
             </button>
           </div>
 
-          <p>Enter your city or locality.</p>
+          <p>Use this address for future bookings.</p>
 
           <form onSubmit={handleSubmit}>
-            <label htmlFor={inputId}>City or locality</label>
+            <label htmlFor={inputId}>Full service address</label>
 
-            <input
+            <textarea
+              rows={3}
+              disabled={disabled}
+              autoComplete="street-address"
               id={inputId}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="Enter your location"
-              maxLength={100}
+              placeholder="House, street, city, PIN"
+              minLength={10}
+              maxLength={300}
               required
               autoFocus
             />
 
-            <button type="submit" className="primary" disabled={!draft.trim()}>
-              Confirm location
+            <button type="submit" className="primary" disabled={disabled || draft.trim().length < 10}>
+              {disabled ? "Saving..." : "Save address"}
             </button>
           </form>
 
-          <small>Service availability will be confirmed during booking.</small>
+          {error && <p role="alert">{error}</p>}
         </div>
       )}
     </div>

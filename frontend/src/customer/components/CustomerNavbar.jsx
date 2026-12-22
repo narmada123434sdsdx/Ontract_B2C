@@ -25,10 +25,10 @@ export default function CustomerNavbar({
   clearCart,
   busy = false,
 }) {
-  const [location, setLocation] = useState("");
+  const [savingAddress, setSavingAddress] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  const navigationDisabled = busy || signingOut;
+  const navigationDisabled = busy || signingOut || savingAddress;
 
   // =======================================================
   // CUSTOMER NAVIGATION
@@ -138,8 +138,19 @@ export default function CustomerNavbar({
 
         <div className="oc-navbar-location">
           <LocationSelector
-            location={location}
-            onLocationChange={setLocation}
+            key={user?.id ?? "guest"}
+            location={user?.saved_address || ""}
+            disabled={navigationDisabled}
+            onSignIn={user ? null : openLogin}
+            onLocationChange={async (address) => {
+              setSavingAddress(true);
+              try {
+                const result = await api("address/", { address });
+                setUser({ ...user, saved_address: result.saved_address });
+              } finally {
+                setSavingAddress(false);
+              }
+            }}
           />
         </div>
 

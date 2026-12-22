@@ -1,3 +1,4 @@
+import ServiceAddress from "../components/ServiceAddress";
 import React, {useState} from "react";
 import ServiceSlotPicker, {slotLabel,dateInIndia,slotConflicts,endTimeLabel,durationLabel} from "./ServiceSlotPicker";
 import "../styles/cart.css";
@@ -94,8 +95,7 @@ export default function CartPage({
           </article>)}
         </section>)}
         {!!items.length&&user&&<article className="cart-address">
-          <h2>Service address</h2>
-          <label>Address<textarea name="address" minLength={10} maxLength={300} placeholder="House, street, city, PIN" required disabled={busy}/></label>
+          <ServiceAddress saved={user.saved_address} busy={busy} />
           <label>Mobile number<input name="phone" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} required disabled={busy}/></label>
           <small>Same address for all services.</small>
         </article>}

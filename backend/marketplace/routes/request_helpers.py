@@ -15,7 +15,10 @@ from ..exceptions import RecordNotFound
 def user_data(user):
     if not user.is_authenticated:
         return None
-    return {"id": user.pk, "username": user.username, "name": user.first_name or user.username}
+    data = {"id": user.pk, "username": user.username, "name": user.first_name or user.username}
+    if account_service.has_customer_profile(user):
+        data["saved_address"] = user.customer_profile.saved_address
+    return data
 
 
 def body(request):
