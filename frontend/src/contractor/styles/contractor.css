@@ -75,3 +75,29 @@
 .contractor-portal .ad-shell button,.contractor-portal .ad-login button{min-height:44px}
 }
 @media(max-width:380px){.contractor-portal .ad-content{padding:10px} .contractor-portal .ad-metrics{grid-template-columns:1fr}}
+
+.contractor-portal .job-action { min-width: 125px; font-weight: 600; line-height: 1.45; }
+.contractor-portal .job-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.contractor-portal .job-details {
+  width: min(440px, 90vw);
+  max-height: 85dvh;
+  padding: 22px;
+  border: 0;
+  border-radius: 16px;
+  box-sizing: border-box;
+  color: #173c34;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+.contractor-portal .job-details::backdrop { background: rgb(10 40 33 / 48%); }
+.contractor-portal .job-details h2 { font-size: 18px; margin: 0; }
+.contractor-portal .job-details dl > div {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #edf1ee;
+}
+.contractor-portal .job-details dt { color: #587267; font-weight: 400; }
+.contractor-portal .job-details dd { margin: 0; }

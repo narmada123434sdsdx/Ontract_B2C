@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from .email_service import notify_assigned_contractor, notify_booking_customer
+from .email_service import notify_assigned_contractor, notify_booking_customer, notify_contractor_approved
 
 from ..repositories import (
     account_repository,
@@ -80,6 +80,8 @@ def review_contractor_application(pk, action, reviewer):
             action,
             reviewer,
         )
+        if action == "approve":
+            notify_contractor_approved(application.user)
 
     return application
 

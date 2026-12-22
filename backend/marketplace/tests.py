@@ -46,6 +46,17 @@ class MarketplaceTests(TestCase):
             phone="9876543210",
         )
 
+    def test_customer_saved_address(self):
+        address = "12 Garden Road, Hyderabad 500001"
+        self.assertEqual(self.post("/api/address/", {"address": address}).status_code, 401)
+        for email in ("home@example.com", "other@example.com"):
+            response = self.post("/api/register/", {"name":"Demo", "email":email, "password":"Useful!Pass4589"})
+            self.assertEqual(response.json()["user"]["saved_address"], "")
+            self.assertEqual(self.post("/api/address/", {"address":"short"}).status_code, 400)
+            self.assertEqual(self.post("/api/address/", {"address":"  " + address}).status_code, 200)
+            self.assertEqual(self.client.get("/api/session/").json()["user"]["saved_address"], address)
+            self.post("/api/logout/", {})
+
     def test_customer_flow_and_ownership(self):
         self.create_available_contractor()
         self.assertEqual(self.client.get("/api/services/").status_code, 200)
@@ -220,10 +231,19 @@ class MarketplaceTests(TestCase):
         self.assertEqual(applications.status_code, 200)
         self.assertEqual(self.client.get("/api/admin/overview/").json()["pending_applications"], 1)
         application_id = applications.json()[0]["id"]
-        approved = self.post(
-            f"/api/admin/contractor-applications/{application_id}/review/",
-            {"action": "approve"},
-        )
+        from django.core import mail
+
+        review_url = f"/api/admin/contractor-applications/{application_id}/review/"
+        with self.captureOnCommitCallbacks(execute=True):
+            approved = self.post(review_url, {"action": "approve"})
+            self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [application_data["email"]])
+        self.assertIn("profile has been approved", mail.outbox[0].subject)
+        self.assertIn("sign in", mail.outbox[0].body)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(review_url, {"action": "approve"}).status_code, 409)
+        self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(approved.status_code, 200, approved.content)
         self.assertEqual(approved.json()["status"], ContractorApplication.Status.APPROVED)
         self.assertEqual(self.client.get("/api/admin/overview/").json()["pending_applications"], 0)

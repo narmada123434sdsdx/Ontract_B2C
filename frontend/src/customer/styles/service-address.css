@@ -1,0 +1,48 @@
+﻿.customer-portal .service-address {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.customer-portal .service-address legend {
+  padding: 0;
+  margin-bottom: 12px;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.customer-portal .service-address .address-option {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #d3ded7;
+  border-radius: 12px;
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.customer-portal .service-address .address-option:has(:checked) {
+  border-color: #18744e;
+  background: #f1faf5;
+}
+.customer-portal .service-address .address-option input {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  flex: none;
+  accent-color: #18744e;
+}
+.customer-portal .service-address .address-option small {
+  display: block;
+  margin-top: 5px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: pre-line;
+  color: #465b51;
+}

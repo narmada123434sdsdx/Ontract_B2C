@@ -204,7 +204,9 @@ input::-webkit-search-cancel-button {
     font-weight: 600;
 }
 
-.customer-portal .oc-location-panel input {
+.customer-portal .oc-location-panel textarea {
+    resize: vertical;
+    box-sizing: border-box;
     width: 100%;
     min-height: 48px;
     padding: 12px;

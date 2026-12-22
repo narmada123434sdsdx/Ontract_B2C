@@ -19,6 +19,7 @@ from .routes import (
 
 urlpatterns = [
     path("session/", customer_routes.session_info),
+    path("address/", customer_routes.save_address),
     path("register/", customer_routes.register),
     path("login/", customer_routes.sign_in),
     path("otp/verify/", otp_routes.otp_verify),

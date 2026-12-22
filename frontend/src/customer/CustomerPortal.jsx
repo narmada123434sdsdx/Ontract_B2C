@@ -13,6 +13,7 @@ import { actions } from "./redux/customerSlice";
 import api from "./customerApi";
 
 import MyBookings from "./pages/MyBookings";
+import ServiceAddress from "./components/ServiceAddress";
 import CartPage from "./pages/CartPage";
 import ServiceSlotPicker, { dateInIndia } from "./pages/ServiceSlotPicker";
 import BrowseServices from "./pages/BrowseServices";
@@ -1264,17 +1265,7 @@ export default function CustomerPortal() {
                     timeName="scheduled_time"
                   />
 
-                  <label>
-                    Service address
-                    <textarea
-                      name="address"
-                      autoComplete="street-address"
-                      minLength={10}
-                      maxLength={300}
-                      required
-                      placeholder="House, street, city, PIN"
-                    />
-                  </label>
+                  <ServiceAddress saved={user?.saved_address} busy={busy} />
 
                   <label>
                     Mobile number
