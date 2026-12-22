@@ -1,0 +1,317 @@
+/* Customer navigation and profile use Ontract's own green brand palette. */
+.customer-portal .oc-navbar.oc-navbar-compact .oc-navbar-inner {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 28px);
+}
+.customer-portal .oc-navbar-compact .oc-brand { flex: 0 0 auto; }
+.customer-portal .oc-navbar-compact .oc-navbar-location { flex: 0 1 220px; min-width: 0; }
+.customer-portal .oc-navbar-compact .oc-navbar-search { flex: 1 1 380px; min-width: 0; max-width: none; width: auto; }
+.customer-portal .oc-navbar-compact .oc-navbar-account { flex: 0 0 auto; margin-left: auto; }
+.customer-portal .oc-navbar-compact .oc-navbar-search > * { max-width: none; width: 100%; }
+
+.customer-portal .oc-profile-trigger {
+  display: grid; place-items: center;
+  width: 46px; height: 46px; min-width: 46px;
+  padding: 0; border-radius: 50%;
+  background: #f1f7f2; color: #064e40;
+  border: 1px solid #dce8de; position: relative; cursor: pointer;
+}
+.customer-portal .oc-profile-trigger:hover { background: #e0f0e5; }
+.customer-portal .oc-profile-trigger:disabled { opacity: .55; cursor: default; }
+.oc-profile-person { position: relative; display: block; width: 24px; height: 24px; color: inherit; }
+.oc-profile-person::before {
+  position: absolute; content: ""; left: 7px; top: 2px; width: 10px; height: 10px;
+  border: 1.8px solid currentColor; border-radius: 50%;
+}
+.oc-profile-person::after {
+  position: absolute; content: ""; left: 3px; right: 3px; bottom: 2px; height: 10px;
+  border: 1.8px solid currentColor; border-radius: 9px 9px 4px 4px;
+}
+.customer-portal .oc-profile-header-back {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 9px; color: #064e40; background: #f1f7f2; border: 1px solid #dce8de;
+  border-radius: 11px; padding: 9px 13px; min-height: 41px;
+  font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+}
+.customer-portal .oc-profile-header-back span:first-child { font-size: 22px; font-weight: 900; line-height: 1; -webkit-text-stroke: .35px currentColor; }
+
+.oc-profile-page {
+  --oc-pf-green: #064e40;
+  --oc-pf-ink: #173b30;
+  --oc-pf-muted: #60766c;
+  --oc-pf-line: #dce8df;
+  width: min(100%, 700px);
+  margin: 0 auto;
+  padding: 28px 0 48px;
+  color: var(--oc-pf-ink);
+  box-sizing: border-box;
+  min-width: 0;
+}
+.oc-profile-page *, .oc-profile-page *::before, .oc-profile-page *::after { box-sizing: border-box; }
+.oc-profile-page button { font: inherit; cursor: pointer; }
+.oc-profile-page button:disabled { cursor: default; }
+.oc-profile-page :is(button,summary):focus-visible,
+.customer-portal .oc-profile-trigger:focus-visible,
+.customer-portal .oc-profile-header-back:focus-visible { outline: 3px solid #74b49a; outline-offset: 3px; }
+
+/* A single clean account menu, with Ontract's green icons and identity treatment. */
+.oc-pf-identity {
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 0 22px; border-bottom: 1px solid #e4ebe5;
+}
+.oc-pf-avatar {
+  width: 48px; height: 48px; flex: 0 0 48px;
+  border-radius: 50%; display: grid; place-items: center;
+  background: #e1eee4; color: #075341; font-size: 17px; font-weight: 750;
+}
+.oc-pf-identity-copy { flex: 1; min-width: 0; }
+.oc-profile-page h1 {
+  font-size: clamp(23px, 3vw, 29px); font-weight: 750;
+  color: var(--oc-pf-ink); line-height: 1.2; letter-spacing: -.025em;
+  margin: 0; overflow-wrap: anywhere;
+}
+.oc-pf-identity-copy p { margin: 5px 0 0; font-size: 14px; color: var(--oc-pf-muted); overflow-wrap: anywhere; }
+.oc-profile-page .oc-pf-account-details {
+  display: grid; place-items: center;
+  border: 1px solid transparent; background: transparent; color: var(--oc-pf-green);
+  border-radius: 10px; width: 44px; height: 44px; min-width: 44px; padding: 0;
+  flex: 0 0 44px;
+}
+.oc-profile-page .oc-pf-account-details:hover { background: #edf5ef; border-color: #dce8df; }
+.oc-profile-page .oc-pf-account-details .oc-pf-icon { width: 23px; height: 23px; stroke-width: 2.15; }
+.oc-profile-page .oc-pf-referral {
+  width: 100%; display: flex; align-items: center; gap: 14px;
+  text-align: left; margin: 20px 0 14px; padding: 15px 17px;
+  background: #eaf4ec; color: var(--oc-pf-green);
+  border: 1px solid #d8e8dc; border-radius: 15px;
+}
+.oc-profile-page .oc-pf-referral:hover { background: #deeee2; }
+.oc-pf-referral-icon {
+  width: 45px; height: 45px; display: grid; place-items: center;
+  flex: 0 0 45px; background: #075341; color: white; border-radius: 12px;
+}
+.oc-pf-referral-copy { display: grid; gap: 5px; min-width: 0; flex: 1; }
+.oc-pf-referral-copy strong { font-size: 15px; font-weight: 700; }
+.oc-pf-referral-copy small { font-size: 12px; line-height: 1.4; color: var(--oc-pf-muted); }
+.customer-portal .oc-profile-page .oc-pf-menu { display: block; width: 100%; margin: 0; padding: 0; background: white; }
+.oc-pf-list { background: white; border: 1px solid var(--oc-pf-line); border-radius: 15px; overflow: hidden; margin: 0; }
+.oc-profile-page .oc-pf-row {
+  display: flex; align-items: center; gap: 14px; width: 100%;
+  min-height: 58px; padding: 10px 8px;
+  text-align: left; color: var(--oc-pf-ink); background: white;
+  border: none; border-bottom: 1px solid #edf1ee; border-radius: 0;
+}
+.oc-profile-page .oc-pf-row:hover:not(:disabled) { background: #f6faf6; }
+.oc-profile-page .oc-pf-row:disabled { opacity: .55; }
+.oc-pf-menu-icon {
+  flex: 0 0 34px; width: 34px; height: 34px; display: grid;
+  place-items: center; background: #f1f6f1; color: var(--oc-pf-green); border-radius: 10px;
+}
+.oc-pf-icon { display: block; flex: 0 0 auto; }
+.oc-pf-menu-icon .oc-pf-icon { width: 19px; height: 19px; }
+.oc-pf-row-copy { min-width: 0; flex: 1; }
+.oc-pf-row-copy strong { font-size: 15px; line-height: 1.35; font-weight: 500; }
+.oc-pf-chevron { display: grid; place-items: center; flex: 0 0 24px; color: #064e40; }
+.oc-pf-chevron .oc-pf-icon { width: 20px; height: 20px; stroke-width: 2.8; }
+.oc-pf-unavailable { color: #64776d; font-size: 11px; line-height: 1.25; text-align: right; flex: 0 0 auto; }
+.oc-profile-page .oc-pf-logout {
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  width: 100%; margin-top: 25px; min-height: 46px;
+  padding: 11px 18px; border: 1px solid #e8d7d3; border-radius: 10px;
+  background: #fff; color: #a04940; font-size: 14px; font-weight: 650;
+}
+.oc-profile-page .oc-pf-logout .oc-pf-icon { width: 18px; height: 18px; }
+.oc-profile-page .oc-pf-logout:hover:not(:disabled) { background: #fbf3f1; }
+.oc-profile-page .oc-pf-logout:disabled { opacity: .6; }
+.oc-pf-back {
+  display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px;
+  border: 0; background: transparent; color: var(--oc-pf-green);
+  padding: 7px 0; font-weight: 650;
+}
+.oc-pf-back .oc-pf-icon { width: 20px; height: 20px; stroke-width: 2.8; }
+.oc-pf-content h1 { margin: 0 0 17px; }
+.oc-pf-note { color: var(--oc-pf-muted); line-height: 1.65; font-size: 14px; margin: 12px 0; overflow-wrap: anywhere; }
+.oc-pf-data-row {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 15px; padding: 14px 16px; border-bottom: 1px solid #e7eee8; font-size: 14px;
+}
+.oc-pf-data-row:last-child { border-bottom: 0; }
+.oc-pf-data-row > div { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.oc-pf-data-row small { color: var(--oc-pf-muted); font-size: 12px; line-height: 1.5; }
+.oc-pf-rating { background: #e6f1e5; border-radius: 8px; padding: 6px 9px; font-weight: 700; flex: 0 0 auto; color: var(--oc-pf-green); }
+.oc-pf-details dt { color: var(--oc-pf-muted); }
+.oc-pf-details dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; font-weight: 650; }
+.oc-pf-panel { border: 1px solid var(--oc-pf-line); border-radius: 15px; background: #fff; padding: 18px; }
+.oc-pf-panel p { font-size: 14px; line-height: 1.6; margin: 0 0 14px; color: var(--oc-pf-muted); }
+.oc-profile-page .oc-pf-primary, .oc-profile-page .oc-pf-secondary {
+  padding: 11px 16px; min-height: 43px; border-radius: 10px; border: 1px solid var(--oc-pf-green);
+  font-size: 13px; font-weight: 700; background: var(--oc-pf-green); color: #fff;
+}
+.oc-profile-page .oc-pf-secondary { background: #fff; color: var(--oc-pf-green); margin: 12px 0 0; }
+.oc-profile-page .oc-pf-primary:disabled, .oc-profile-page .oc-pf-secondary:disabled { opacity: .6; }
+.oc-pf-faq details { padding: 15px 16px; border-bottom: 1px solid #e7eee8; }
+.oc-pf-faq summary { cursor: pointer; color: var(--oc-pf-ink); font-weight: 650; font-size: 14px; }
+.oc-pf-faq details p { color: var(--oc-pf-muted); font-size: 13px; line-height: 1.6; margin: 10px 0 0; }
+.oc-pf-faq > button { margin: 14px 16px !important; }
+.oc-pf-guest { border: 1px solid var(--oc-pf-line); padding: 32px 20px; border-radius: 21px; text-align: center; background: #f5f9f3; }
+.oc-pf-guest .oc-pf-avatar { margin: 0 auto 16px; }
+.oc-pf-guest p { font-size: 14px; color: var(--oc-pf-muted); margin: 10px 0 19px; }
+
+@media (max-width: 870px) {
+  .customer-portal .oc-navbar.oc-navbar-compact:not(.oc-navbar-profile-mode) .oc-navbar-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand account" "location location" "search search";
+    gap: 9px 12px;
+  }
+  .customer-portal .oc-navbar-compact:not(.oc-navbar-profile-mode) .oc-brand { grid-area: brand; }
+  .customer-portal .oc-navbar-compact .oc-navbar-location { grid-area: location; width: 100%; }
+  .customer-portal .oc-navbar-compact .oc-navbar-search { grid-area: search; width: 100%; }
+  .customer-portal .oc-navbar-compact .oc-navbar-account { grid-area: account; margin-left: 0; justify-self: end; }
+  .customer-portal .oc-navbar.oc-navbar-profile-mode .oc-navbar-inner { display: flex; gap: 10px; flex-wrap: nowrap; }
+}
+@media (max-width: 520px) {
+  .oc-profile-page { padding: 16px 0 24px; }
+  .oc-pf-identity { padding: 0 0 18px; gap: 10px; flex-wrap: wrap; }
+  .oc-pf-avatar { width: 42px; height: 42px; flex-basis: 42px; font-size: 16px; }
+  .oc-pf-identity-copy { min-width: 90px; }
+  .oc-profile-page .oc-pf-account-details { width: 44px; height: 44px; padding: 0; }
+  .oc-profile-page .oc-pf-referral { padding: 12px; gap: 10px; margin: 16px 0 10px; }
+  .oc-profile-page .oc-pf-row { padding: 10px 2px; gap: 9px; min-height: 56px; }
+  .oc-pf-row-copy strong { font-size: 14px; }
+  .oc-pf-unavailable { max-width: 65px; font-size: 10px; }
+  .oc-pf-chevron { flex-basis: 20px; }
+  .customer-portal .oc-profile-header-back { margin-left: auto; font-size: 12px; padding: 8px 10px; white-space: nowrap; }
+  .customer-portal .oc-profile-trigger { width: 43px; height: 43px; min-width: 43px; }
+}
+
+/* Profile edit: a flat, mobile-first form and persistent save action. */
+.oc-profile-page.oc-pf-edit-page {
+  width: min(100%, 680px);
+  padding: 8px 0 calc(120px + env(safe-area-inset-bottom, 0px));
+}
+.oc-pf-edit-heading {
+  display: flex; align-items: center; gap: 14px;
+  margin: 0 0 24px; padding: 13px 17px;
+  background: #eef6ef; border-left: 4px solid #075341; border-radius: 10px;
+}
+.oc-profile-page .oc-pf-edit-heading h1 {
+  margin: 0; font-size: clamp(21px, 2.6vw, 25px); font-weight: 750; color: #064e40;
+}
+.oc-profile-page .oc-pf-edit-back {
+  display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px;
+  border: 1px solid #d2e4d7; border-radius: 50%; background: #fff; color: #064e40;
+  padding: 0;
+}
+.oc-profile-page .oc-pf-edit-back:hover { background: #dfeee3; }
+.oc-pf-edit-back .oc-pf-icon { width: 21px; height: 21px; stroke-width: 2.8; }
+.oc-profile-page .oc-pf-edit-form {
+  display: grid; gap: 21px; width: 100%; margin: 0;
+  padding: 0; border: 0; border-radius: 0; background: transparent; box-sizing: border-box;
+}
+.oc-pf-form-field { display: grid; gap: 7px; min-width: 0; }
+.oc-profile-page .oc-pf-form-field label {
+  color: var(--oc-pf-ink); font-size: 14px; font-weight: 600; margin: 0;
+}
+.oc-pf-form-field small { font-size: 12px; color: var(--oc-pf-muted); font-weight: 400; line-height: 1.5; }
+.oc-profile-page .oc-pf-edit-form input,
+.oc-profile-page .oc-pf-edit-form select {
+  display: block; width: 100%; min-width: 0; min-height: 46px; height: 46px;
+  padding: 10px 13px; border: 1px solid #cfdcd3; border-radius: 8px;
+  background: #fff; color: var(--oc-pf-ink); font: inherit; font-size: 15px;
+  outline: none; box-sizing: border-box; margin: 0;
+  scroll-margin-block: 18px 110px;
+}
+.oc-profile-page .oc-pf-edit-form input:focus,
+.oc-profile-page .oc-pf-edit-form select:focus { border-color: #317a63; box-shadow: 0 0 0 3px #dceee2; position: relative; z-index: 1; }
+.oc-profile-page .oc-pf-edit-form input[readonly] { background: #f5f7f5; color: #53675b; }
+.oc-profile-page .oc-pf-edit-form input:disabled,
+.oc-profile-page .oc-pf-edit-form select:disabled { opacity: .65; cursor: not-allowed; }
+.oc-pf-name-fields { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 0; }
+.oc-pf-phone-fields { display: grid; grid-template-columns: 68px minmax(0,1fr); gap: 0; }
+.oc-profile-page .oc-pf-name-fields select { border-radius: 8px 0 0 8px; background: #f4f8f4; }
+.oc-profile-page :is(.oc-pf-name-fields, .oc-pf-phone-fields) input { border-radius: 0 8px 8px 0; border-left: 0; }
+.oc-profile-page :is(.oc-pf-name-fields, .oc-pf-phone-fields) input:focus { border-left: 1px solid #317a63; }
+.oc-pf-phone-prefix {
+  display: grid; place-items: center; color: var(--oc-pf-green); font-size: 14px; font-weight: 600;
+  background: #f4f8f4; border-radius: 8px 0 0 8px; border: 1px solid #cfdcd3;
+}
+.oc-pf-form-dates { display: grid; gap: 21px; grid-template-columns: minmax(0,1fr); }
+.oc-pf-edit-actions {
+  position: fixed; z-index: 90; left: 0; right: 0; bottom: 0;
+  display: flex; justify-content: center; align-items: center;
+  background: #fff; border-top: 1px solid #dce8df; box-shadow: 0 -6px 22px #143b2f0b;
+  padding: 13px clamp(16px, 4vw, 52px) calc(13px + env(safe-area-inset-bottom, 0px));
+}
+.oc-profile-page .oc-pf-edit-actions .oc-pf-primary {
+  width: min(100%, 1040px); margin: 0; min-height: 48px; border-radius: 10px;
+  font-size: 15px; font-weight: 700; background: #064e40; color: #fff;
+}
+.oc-profile-page .oc-pf-edit-actions .oc-pf-primary:hover:not(:disabled) { background: #0b6250; }
+.oc-profile-page .oc-pf-form-alert { padding: 12px; border: 1px solid #eedbd7; border-radius: 9px; color: #943b31; background: #fff7f6; margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; scroll-margin-block: 18px 110px; }
+.oc-pf-form-alert p { margin: 0; }
+.oc-pf-save-notice { padding: 10px 14px; background: #ecf6ed; color: #064e40; border: 1px solid #d3e7d7; border-radius: 9px; font-size: 13px; }
+@media(max-width: 520px) {
+  .oc-profile-page.oc-pf-edit-page { padding-top: 0; }
+  .oc-pf-edit-heading { margin-bottom: 22px; padding: 9px 11px; gap: 11px; }
+  .oc-profile-page .oc-pf-edit-form { gap: 19px; }
+  .oc-pf-form-dates { gap: 19px; }
+  .oc-pf-name-fields { grid-template-columns: 78px minmax(0,1fr); }
+  .oc-pf-phone-fields { grid-template-columns: 58px minmax(0,1fr); }
+  .oc-profile-page .oc-pf-edit-form input, .oc-profile-page .oc-pf-edit-form select { font-size: 16px; }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  .oc-pf-edit-actions { position: static; padding: 12px 0 0; box-shadow: none; }
+  .oc-profile-page.oc-pf-edit-page { padding-bottom: 24px; }
+}
+
+/* Ontract email verification dialog. */
+.oc-pf-otp-overlay {
+  position: fixed; inset: 0; z-index: 3000;
+  background: rgba(10, 31, 24, .62); display: flex; align-items: center; justify-content: center;
+  padding: 22px; overflow-y: auto; box-sizing: border-box;
+  font-family: inherit;
+}
+.oc-pf-otp-dialog {
+  position: relative; box-sizing: border-box; width: min(100%, 440px);
+  max-height: calc(100dvh - 44px); overflow-y: auto;
+  padding: 28px; border-radius: 20px; background: #fff;
+  color: #173b30; border: 1px solid #e1ebe4; box-shadow: 0 18px 58px #0a211d35;
+}
+.oc-pf-otp-dialog * { box-sizing: border-box; }
+.oc-pf-otp-symbol {
+  display: grid; place-items: center; width: 49px; height: 49px;
+  border-radius: 14px; background: #e4f1e7; color: #064e40; margin-bottom: 16px;
+}
+.oc-pf-otp-symbol svg { width: 25px; height: 25px; }
+.oc-pf-otp-dialog h2 { margin: 0 0 9px; color: #064e40; font-size: 24px; line-height: 1.3; font-weight: 750; }
+.oc-pf-otp-dialog p { font-size: 14px; line-height: 1.6; color: #60766c; margin: 0 0 20px; overflow-wrap: anywhere; }
+.oc-pf-otp-dialog .oc-pf-otp-close {
+  position: absolute; right: 16px; top: 16px; display: grid; place-items: center; width: 36px; height: 36px;
+  padding: 0; font-size: 25px; line-height: 1; font-weight: 500; color: #064e40;
+  border: 1px solid #dce8df; background: #fff; border-radius: 50%; cursor: pointer;
+}
+.oc-pf-otp-form { display: grid; gap: 11px; }
+.oc-pf-otp-form label { color: #173b30; font-size: 13px; font-weight: 650; }
+.oc-pf-otp-form input {
+  width: 100%; padding: 12px 14px; min-height: 52px; border: 1px solid #bdd6c3; border-radius: 10px;
+  color: #064e40; background: white; font: inherit; font-size: 22px; font-weight: 650; letter-spacing: .25em;
+  outline: none;
+}
+.oc-pf-otp-form input:focus { border-color: #075341; box-shadow: 0 0 0 3px #dceee2; }
+.oc-pf-otp-dialog .oc-pf-otp-verify {
+  display: block; width: 100%; min-height: 47px; border: 1px solid #064e40;
+  border-radius: 10px; padding: 11px 15px; background: #064e40; color: white;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.oc-pf-otp-timing { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 17px; color: #60766c; font-size: 12px; }
+.oc-pf-otp-timing button { color: #064e40; background: transparent; border: 0; font: inherit; font-weight: 700; padding: 8px 0; cursor: pointer; }
+.oc-pf-otp-dialog button:disabled { cursor: not-allowed; opacity: .55; }
+.oc-pf-otp-dialog button:focus-visible { outline: 3px solid #74b49a; outline-offset: 2px; }
+.oc-pf-otp-dialog .oc-pf-otp-error { margin: 0; padding: 9px 10px; border: 1px solid #eedbd7; border-radius: 8px; color: #943b31; background: #fff7f6; font-size: 13px; }
+@media (max-width: 520px) {
+  .oc-pf-otp-overlay { padding: 14px; }
+  .oc-pf-otp-dialog { padding: 22px 18px; border-radius: 16px; max-height: calc(100dvh - 28px); }
+  .oc-pf-otp-dialog h2 { font-size: 22px; }
+}

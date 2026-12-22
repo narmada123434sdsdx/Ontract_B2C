@@ -1,0 +1,209 @@
+/* Ontract responsive bottom navigation.
+   Keep the existing customer logo, location, search and account header.
+   Move the three existing desktop navigation actions to the bottom dock. */
+.customer-portal:has(.onm-shell) header.oc-navbar nav,
+.customer-portal:has(.onm-shell) header.oc-navbar .oc-desktop-nav {
+  display: none !important;
+}
+
+/* Expand the existing search form when navigation no longer occupies the header. */
+@media (min-width: 768px) {
+  .customer-portal:has(.onm-shell) header.oc-navbar form:has(input[type="search"]),
+  .customer-portal:has(.onm-shell) header.oc-navbar form:has(input[placeholder*="search" i]),
+  .customer-portal:has(.onm-shell) header.oc-navbar [role="search"] {
+    flex: 1 1 400px;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+.onm-shell, .onm-shell * { box-sizing: border-box; }
+.customer-portal .onm-shell:not([hidden]) {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(540px, calc(100% - 32px));
+  gap: 8px;
+  pointer-events: none;
+  color: #153d32;
+  font-family: inherit;
+}
+.customer-portal .onm-shell[hidden] { display: none !important; }
+
+.customer-portal .onm-nav,
+.customer-portal .onm-cart {
+  width: 100%;
+  pointer-events: auto;
+  margin: 0;
+  border: 1px solid #d9e6de;
+  background: #fff;
+  box-shadow: 0 8px 25px #123e3219, 0 1px 4px #123e320d;
+}
+
+.customer-portal .onm-cart {
+  color: #163c31;
+  min-height: 62px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-radius: 19px;
+  padding: 9px 12px;
+}
+.customer-portal .onm-cart-details {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+.customer-portal .onm-cart-count {
+  flex: 0 0 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #e0f0e5;
+  color: #07503e;
+  font-size: 14px;
+  font-weight: 750;
+}
+.customer-portal .onm-cart-details strong {
+  color: #153d32;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.customer-portal .onm-view-cart {
+  border: none;
+  border-radius: 11px;
+  min-height: 42px;
+  flex-shrink: 0;
+  padding: 10px 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: #064e40;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.customer-portal .onm-view-cart:hover { background: #126650; }
+
+.customer-portal .onm-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 6px;
+  border-radius: 19px;
+  padding: 5px;
+}
+.customer-portal .onm-nav .onm-tab {
+  min-width: 0;
+  min-height: 55px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: 13px;
+  border: 0;
+  background: transparent;
+  color: #59746a;
+  font: inherit;
+  font-weight: 650;
+  font-size: 12px;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.customer-portal .onm-nav .onm-tab:hover:not(:disabled) { background: #f1f7f1; }
+.customer-portal .onm-nav .onm-active,
+.customer-portal .onm-nav .onm-active:hover:not(:disabled) {
+  color: #064e40;
+  background: #e4f1e8;
+}
+.customer-portal .onm-tab:disabled { opacity: .55; cursor: default; }
+
+/* Small CSS-only decorative symbols; the adjacent text labels are accessible. */
+.customer-portal .onm-tab-icon {
+  display: block;
+  position: relative;
+  width: 22px;
+  height: 22px;
+  color: inherit;
+}
+.customer-portal .onm-home-icon::before {
+  content: "";
+  position: absolute;
+  width: 12px; height: 12px;
+  left: 5px; top: 3px;
+  border: 2px solid currentColor;
+  border-right: 0; border-bottom: 0;
+  transform: rotate(45deg);
+  border-radius: 2px 0 0 0;
+}
+.customer-portal .onm-home-icon::after {
+  content: "";
+  position: absolute;
+  left: 4px; right: 4px; top: 9px; bottom: 2px;
+  border: 2px solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 3px 3px;
+}
+.customer-portal .onm-bookings-icon::before {
+  content: "";
+  position: absolute;
+  left: 2px; right: 2px; top: 4px; bottom: 2px;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  background: linear-gradient(to bottom, transparent 4px, currentColor 4px, currentColor 6px, transparent 6px);
+}
+.customer-portal .onm-bookings-icon::after {
+  content: "";
+  position: absolute;
+  width: 9px; height: 5px;
+  top: 1px; left: 6px;
+  border-left: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+}
+.customer-portal .onm-shell button:focus-visible {
+  outline: 3px solid #73bda0;
+  outline-offset: 2px;
+}
+
+/* Leave enough room below all pages for the fixed dock. */
+.customer-portal:has(.onm-shell:not([hidden])) {
+  padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));
+}
+.customer-portal:has(.onm-shell.has-cart:not([hidden])) {
+  padding-bottom: calc(166px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 767px) {
+  .customer-portal .onm-shell:not([hidden]) {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: min(540px, calc(100% - 20px));
+    gap: 7px;
+  }
+  .customer-portal .onm-cart { padding: 8px 10px; min-height: 58px; }
+  .customer-portal .onm-view-cart { padding: 9px 12px; font-size: 12px; }
+  .customer-portal .onm-nav { border-radius: 16px; }
+  .customer-portal:has(.onm-shell:not([hidden])) {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+  .customer-portal:has(.onm-shell.has-cart:not([hidden])) {
+    padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 349px) {
+  .customer-portal .onm-shell:not([hidden]) { width: calc(100% - 12px); }
+  .customer-portal .onm-cart-count { display: none; }
+  .customer-portal .onm-view-cart { padding: 8px 9px; }
+  .customer-portal .onm-cart { gap: 7px; }
+}
