@@ -162,14 +162,14 @@ class HomepageBanner(models.Model):
 
         constraints = [
             models.CheckConstraint(
-                condition=(
+                check=(
                     models.Q(category__isnull=True)
                     | models.Q(service__isnull=True)
                 ),
                 name="banner_single_target",
             ),
             models.CheckConstraint(
-                condition=(
+                check=(
                     models.Q(starts_at__isnull=True)
                     | models.Q(ends_at__isnull=True)
                     | models.Q(
@@ -221,6 +221,28 @@ class Customer(models.Model):
 
     full_name = models.CharField(max_length=150, blank=True)
     email = models.EmailField(blank=True)
+
+    title = models.CharField(
+        max_length=5,
+        blank=True,
+        default="",
+    )
+
+    contact_phone = models.CharField(
+        max_length=10,
+        blank=True,
+        default="",
+    )
+
+    date_of_birth = models.DateField(
+        null=True,
+        blank=True,
+    )
+
+    anniversary = models.DateField(
+        null=True,
+        blank=True,
+    )
 
     def __str__(self):
         return self.full_name or self.user.username
@@ -854,7 +876,7 @@ class PaymentOrder(models.Model):
                 name="unique_active_booking_pay_order",
             ),
             models.CheckConstraint(
-                condition=models.Q(amount_minor__gt=0),
+                check=models.Q(amount_minor__gt=0),
                 name="payment_order_positive_amount",
             ),
         ]
@@ -930,7 +952,7 @@ class PaymentAttempt(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(amount_minor__gt=0),
+                check=models.Q(amount_minor__gt=0),
                 name="payment_attempt_positive_amount",
             ),
         ]
@@ -1153,3 +1175,31 @@ class OutboxEvent(models.Model):
 
     def __str__(self):
         return f"{self.event_type} | {self.status}"
+
+
+# =========================================================
+# CUSTOMER PROFILE EMAIL VERIFICATION
+# =========================================================
+
+class ProfileEmailOTPChallenge(models.Model):
+    # One challenge per account; the UUID changes when a new code is issued.
+    customer = models.OneToOneField(
+        Customer, primary_key=True, on_delete=models.CASCADE,
+        related_name="profile_email_otp",
+    )
+    challenge_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    session_id = models.CharField(max_length=64, blank=True)
+    email = models.EmailField(blank=True)
+    otp_hash = models.CharField(max_length=64, blank=True, editable=False)
+    payload_hash = models.CharField(max_length=64, blank=True, editable=False)
+    account_hash = models.CharField(max_length=64, blank=True, editable=False)
+    email_sent = models.BooleanField(default=False)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    resend_available_at = models.DateTimeField(null=True, blank=True)
+    reauth_expires_at = models.DateTimeField(null=True, blank=True)
+    window_started_at = models.DateTimeField(null=True, blank=True)
+    request_count = models.PositiveSmallIntegerField(default=0)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = "profile_email_otp_t"

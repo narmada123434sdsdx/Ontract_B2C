@@ -14,13 +14,15 @@ import api from "./customerApi";
 
 import MyBookings from "./pages/MyBookings";
 import ServiceAddress from "./components/ServiceAddress";
+import CustomerProfile from "./pages/CustomerProfile";
 import CartPage from "./pages/CartPage";
 import ServiceSlotPicker, { dateInIndia } from "./pages/ServiceSlotPicker";
 import BrowseServices from "./pages/BrowseServices";
 
 import CustomerFooter from "./components/CustomerFooter";
-import CustomerNavbar from "./components/CustomerNavbar";
+import CustomerNavbar, { matchesServiceSearch } from "./components/CustomerNavbar";
 import OtpVerification from "../shared/OtpVerification";
+import CustomerMobileNav from "./components/CustomerMobileNav";
 
 import "./styles/customer.css";
 import "./styles/homepage.css";
@@ -44,8 +46,18 @@ function pageFromUrl() {
 
   if (path === "/my-bookings") return "bookings";
   if (path === "/cart") return "cart";
+  if (path === "/profile") return "profile";
 
   return "home";
+}
+
+// Category pages use a query parameter, so a category can be refreshed
+// or restored by the browser's Back/Forward buttons.
+function categoryFromUrl() {
+  if (pageFromUrl() !== "home") return 0;
+  const raw = new URLSearchParams(window.location.search).get("category");
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : 0;
 }
 
 // =========================================================
@@ -121,7 +133,7 @@ export default function CustomerPortal() {
   // CUSTOMER UI STATE
   // =======================================================
 
-  const [category, setCategory] = useState(0);
+  const [category, setCategoryState] = useState(categoryFromUrl);
   const [search, setSearch] = useState("");
 
   const [page, setCurrentPage] = useState(pageFromUrl);
@@ -196,19 +208,38 @@ export default function CustomerPortal() {
   // CUSTOMER NAVIGATION
   // =======================================================
 
+  const setCategory = useCallback((value) => {
+    const candidate = Number(value);
+    const nextCategory = Number.isSafeInteger(candidate) && candidate > 0 ? candidate : 0;
+    if (pageFromUrl() === "home") {
+      const url = new URL(window.location.href);
+      if (nextCategory) url.searchParams.set("category", String(nextCategory));
+      else url.searchParams.delete("category");
+      if (url.href !== window.location.href) {
+        window.history.pushState(null, "", url.pathname + url.search + url.hash);
+      }
+    }
+    setCategoryState(nextCategory);
+  }, []);
+
   const setPage = useCallback((nextPage) => {
     const path =
       nextPage === "bookings"
         ? "/my-bookings"
         : nextPage === "cart"
           ? "/cart"
-          : "/";
+          : nextPage === "profile"
+            ? "/profile"
+            : "/";
 
     if (window.location.pathname !== path) {
       window.history.pushState(null, "", path);
+      if (nextPage === "home") {
+        setCategoryState(categoryFromUrl());
+      }
     }
 
-    if (nextPage === "bookings") {
+    if (nextPage === "bookings" || nextPage === "profile") {
       setBookingListState("loading");
     }
 
@@ -224,8 +255,11 @@ export default function CustomerPortal() {
     function handleBackForward() {
       const nextPage = pageFromUrl();
 
+      setCategoryState(categoryFromUrl());
+      setSearch("");
+
       if (nextPage !== page) {
-        if (nextPage === "bookings") {
+        if (nextPage === "bookings" || nextPage === "profile") {
           setBookingListState("loading");
         }
 
@@ -355,7 +389,7 @@ export default function CustomerPortal() {
   }, [user, setBookings]);
 
   useEffect(() => {
-    if (page === "bookings" && user) {
+    if ((page === "bookings" || page === "profile") && user) {
       refreshBookings();
     }
 
@@ -400,7 +434,62 @@ export default function CustomerPortal() {
 
   function openHome() {
     setError("");
+    setCategory(0);
+    setSearch("");
     setPage("home");
+  }
+
+  function handleCatalogSearch(query, categoryId = 0) {
+    if (busy || sessionLoading || dialogOpen) return;
+
+    const term = String(query || "").trim();
+    const id = Number(categoryId);
+    const selectedCategoryId = Number.isSafeInteger(id) && id > 0 ? id : 0;
+
+    setError("");
+    setPage("home");
+    // Apply the search across all categories unless a result selected a category.
+    setCategory(selectedCategoryId);
+    setSearch(term);
+
+    if (term) {
+      requestAnimationFrame(() => {
+        document.getElementById("catalog")?.scrollIntoView({ behavior: "auto", block: "start" });
+      });
+    }
+  }
+
+  function openProfile() {
+    if (busy || sessionLoading) return;
+
+    setError("");
+    setNotice("");
+    setPage("profile");
+  }
+
+  async function signOutCustomer() {
+    if (busy || sessionLoading) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      await api("logout/", {});
+      bookingRequestId.current += 1;
+      setUser(null);
+      setBookings([]);
+      setSelected(null);
+      setAuth(null);
+      setOtpChallenge(null);
+      pendingBookings.current = false;
+      setNotice("");
+      clearCart();
+      openHome();
+    } catch (requestError) {
+      setError(requestError.message || "Unable to sign out. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openLogin() {
@@ -937,22 +1026,9 @@ export default function CustomerPortal() {
   // =======================================================
 
   const visible = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
     return services.filter((service) => {
-      const categoryMatches = !category || service.category?.id === category;
-
-      const searchableText = [
-        service.name,
-        service.description,
-        service.category?.name,
-        service.specifications,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-
-      return categoryMatches && searchableText.includes(query);
+      const categoryMatches = !category || String(service.category?.id) === String(category);
+      return categoryMatches && matchesServiceSearch(service, search);
     });
   }, [services, category, search]);
 
@@ -966,19 +1042,21 @@ export default function CustomerPortal() {
         user={user}
         setPage={setPage}
         setError={setError}
-        loadBookings={openBookings}
-        setAuth={setAuth}
-        api={api}
-        setUser={setUser}
-        setBookings={setBookings}
-        setSelected={setSelected}
         search={search}
         setSearch={setSearch}
         page={page}
+        onHome={openHome}
+        onProfile={openProfile}
+        categories={categories}
+        services={services}
         cartCount={cartIds.length}
+        cartItems={cartItems}
         openCart={openCart}
-        clearCart={clearCart}
-        busy={busy || sessionLoading}
+        onCatalogSearch={handleCatalogSearch}
+        loading={loading}
+        catalogError={catalogError}
+        onRetry={loadCatalog}
+        busy={busy || sessionLoading || dialogOpen}
       />
 
       <main>
@@ -1008,7 +1086,22 @@ export default function CustomerPortal() {
 
         {/* CUSTOMER HOMEPAGE */}
 
-        {page === "home" ? (
+        {page === "profile" ? (
+          <CustomerProfile
+            user={user}
+            sessionLoading={sessionLoading}
+            bookings={bookings}
+            bookingListState={bookingListState}
+            busy={busy}
+            onSignIn={openLogin}
+            onBookings={openBookings}
+            onLogout={signOutCustomer}
+            onRefreshBookings={refreshBookings}
+            onHome={openHome}
+            profileApi={api}
+            onProfileUpdated={setUser}
+          />
+        ) : page === "home" ? (
           <BrowseServices
             search={search}
             setSearch={setSearch}
@@ -1025,6 +1118,9 @@ export default function CustomerPortal() {
             onRetry={loadCatalog}
             addToCart={addToCart}
             cartIds={cartIds}
+            removeFromCart={removeFromCart}
+            openCart={openCart}
+            busy={busy}
           />
         ) : page === "cart" ? (
           <>
@@ -1112,14 +1208,27 @@ export default function CustomerPortal() {
         )}
       </main>
 
+      {/* MOBILE CUSTOMER NAVIGATION AND FLOATING CART */}
+
+      <CustomerMobileNav
+        page={page}
+        cartCount={cartIds.length}
+        onHome={openHome}
+        onBookings={openBookings}
+        onCart={openCart}
+        hidden={dialogOpen || page === "profile"}
+      />
+
       {/* CUSTOMER FOOTER */}
 
-      <CustomerFooter
-        user={user}
-        onExplore={openHome}
-        onBookings={openBookings}
-        onSignIn={openLogin}
-      />
+      {page !== "profile" && (
+        <CustomerFooter
+          user={user}
+          onExplore={openHome}
+          onBookings={openBookings}
+          onSignIn={openLogin}
+        />
+      )}
 
       {/* CUSTOMER AUTHENTICATION AND BOOKING DIALOG */}
 

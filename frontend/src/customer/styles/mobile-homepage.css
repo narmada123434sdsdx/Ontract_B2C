@@ -1,0 +1,322 @@
+/* Ontract customer home – scoped to BrowseServices.
+   Existing header, mobile nav, cart, checkout and admin styles are unchanged. */
+.customer-portal .oc-homepage.och-home {
+  --och-green: #064e40;
+  --och-forest: #123e32;
+  --och-ink: #1b352e;
+  --och-muted: #63776e;
+  --och-mint: #eaf3e9;
+  --och-border: #dce7de;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1240px;
+  padding: 18px 0 40px;
+  margin: 0 auto;
+  color: var(--och-ink);
+}
+.och-home *, .och-home *::before, .och-home *::after { box-sizing: border-box; }
+.och-home button { font: inherit; cursor: pointer; }
+.och-home button:disabled { cursor: default; }
+.och-home button:focus-visible { outline: 3px solid #64b395; outline-offset: 3px; }
+.och-home .och-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  min-height: 334px;
+  border-radius: 25px;
+  overflow: hidden;
+  isolation: isolate;
+  background: #08493b;
+  box-shadow: 0 9px 24px #15382d12;
+}
+.och-home .och-hero-no-photo { grid-template-columns: 1fr; min-height: 235px; }
+.och-home .och-hero-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-width: 0;
+  padding: clamp(26px, 4.3vw, 58px);
+  gap: 16px;
+  background: linear-gradient(125deg, #083c30, #075443);
+}
+.och-home .och-hero h1 {
+  margin: 0;
+  max-width: 14ch;
+  color: #f5f8eb;
+  font-size: clamp(34px, 4.4vw, 58px);
+  line-height: 1.06;
+  letter-spacing: -.047em;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.och-home .och-hero p {
+  color: #d9e9df;
+  margin: 0;
+  max-width: 36ch;
+  line-height: 1.55;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.och-home .och-hero-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 100%;
+  min-height: 45px;
+  padding: 11px 17px;
+  border: 0;
+  border-radius: 10px;
+  color: #123e32;
+  background: #d5edb6;
+  font-weight: 750;
+  font-size: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.och-home .och-hero-action:hover { background: #e2f2cc; }
+.och-home .och-hero-photo {
+  position: relative;
+  min-width: 0;
+  min-height: 100%;
+  background: #bfd3bd;
+  overflow: hidden;
+}
+.och-home .och-hero-photo > *, .och-home .och-promo-photo > *, .och-home .och-category-photo > * {
+  width: 100%;
+  height: 100%;
+}
+.och-home .och-hero-photo img, .och-home .och-promo-photo img, .och-home .och-category-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.och-home .och-carousel-controls {
+  position: absolute;
+  z-index: 2;
+  bottom: 13px;
+  right: 13px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 30px;
+  background: #fffffff2;
+  color: var(--och-green);
+  box-shadow: 0 3px 15px #143c3026;
+  max-width: calc(100% - 26px);
+}
+.och-home .och-carousel-controls > button {
+  color: var(--och-green);
+  border: none;
+  background: transparent;
+  font-size: 17px;
+  width: 33px;
+  height: 33px;
+  flex-shrink: 0;
+}
+.och-home .och-dots { display: flex; align-items: center; overflow-x: auto; scrollbar-width: thin; }
+.och-home .och-dots button {
+  flex: 0 0 19px;
+  height: 30px;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.och-home .och-dots button::after {
+  content: "";
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 9px;
+  background: #9bb2a6;
+  margin: auto;
+}
+.och-home .och-dots button.och-current::after { width: 14px; background: #075443; }
+.och-home .och-section { display: block; margin-top: 34px; min-width: 0; }
+.och-home .och-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 16px; }
+.och-home .och-heading h2 {
+  margin: 0;
+  color: var(--och-forest);
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+.och-home .och-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 0;
+  min-height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--och-green);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.och-home .och-category-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+.och-home .och-category {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  text-align: center;
+  overflow: hidden;
+  border: 1px solid var(--och-border);
+  border-radius: 17px;
+  background: #fff;
+  color: var(--och-forest);
+  transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+.och-home .och-category:hover { border-color: #6baa8f; box-shadow: 0 6px 16px #194d3612; transform: translateY(-2px); }
+.och-home .och-category.och-selected { border-color: var(--och-green); outline: 2px solid var(--och-green); background: #f0f7ef; }
+.och-home .och-category-photo {
+  position: relative;
+  aspect-ratio: 1.2;
+  width: 100%;
+  overflow: hidden;
+  background: #edf3ed;
+  display: grid;
+  place-items: center;
+}
+.och-home .och-category-fallback { font-size: 27px; color: #497c66; display: grid; place-items: center; font-weight: 700; }
+.och-home .och-category-name {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 49px;
+  padding: 9px 8px;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.och-home .och-category-skeleton { aspect-ratio: 1; border-radius: 15px; background: var(--och-mint); }
+.och-home .och-promo-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(230px, 25%, 320px);
+  gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding: 2px 2px 10px;
+}
+.och-home .och-promo {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  text-align: left;
+  border: 1px solid var(--och-border);
+  background: #f7faf5;
+  border-radius: 17px;
+  overflow: hidden;
+  min-width: 0;
+  scroll-snap-align: start;
+  color: var(--och-forest);
+}
+.och-home .och-promo:hover { border-color: #70aa97; }
+.och-home .och-promo-photo { position: relative; overflow: hidden; aspect-ratio: 16/9; background: var(--och-mint); }
+.och-home .och-promo-copy { display: flex; flex: 1; flex-direction: column; padding: 14px; gap: 7px; }
+.och-home .och-promo-copy strong { font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.och-home .och-promo-copy > span { color: var(--och-muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.och-home .och-promo-copy .och-promo-action { display: flex; justify-content: space-between; gap: 4px; margin-top: auto; padding-top: 4px; color: var(--och-green); font-weight: 700; }
+.och-home .och-catalog { scroll-margin-top: 115px; }
+.och-home .och-count { font-size: 13px; color: var(--och-muted); white-space: nowrap; }
+.och-home .och-filters {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 6px 12px; padding: 9px 14px; margin-bottom: 16px;
+  background: var(--och-mint); color: var(--och-forest); border-radius: 12px; font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.och-home .och-service-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+.och-home .och-service-item { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.och-home .och-service-item > .oc-service-card {
+  flex: 1; min-width: 0; display: flex; flex-direction: column;
+  margin: 0; background: white; border: 1px solid var(--och-border); border-radius: 17px;
+  overflow: hidden; box-shadow: none;
+}
+.och-home .oc-service-media { position: relative; aspect-ratio: 16/11; height: auto; overflow: hidden; background: var(--och-mint); }
+.och-home .oc-service-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.och-home .oc-service-content { flex: 1; display: flex; flex-direction: column; padding: 16px; min-width: 0; }
+.och-home .oc-service-content h3 { color: var(--och-forest); line-height: 1.25; overflow-wrap: anywhere; }
+.och-home .oc-service-card-bottom { margin-top: auto; }
+.och-home .oc-book-button { display: none !important; } /* retain Add-to-cart-only checkout */
+.och-home .och-add, .och-home .och-solid {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; border: 0; border-radius: 11px;
+  padding: 10px 12px; background: var(--och-green); color: #fff;
+  font-size: 14px; font-weight: 750;
+}
+.och-home .och-add { width: 100%; }
+.och-home .och-add:hover:not(:disabled), .och-home .och-solid:hover { background: #126652; }
+.och-home .och-add.och-added { background: #e4f2e6; color: var(--och-green); }
+.och-home .och-empty { padding: 28px 14px; text-align: center; background: #f7faf5; border: 1px solid var(--och-border); border-radius: 14px; }
+.och-home .och-empty h3 { margin: 0 0 8px; }
+.och-home .och-empty p { color: var(--och-muted); margin: 0 0 12px; overflow-wrap: anywhere; }
+.och-home .och-empty .och-solid { margin: 0 auto; }
+.och-home .och-skeleton { border: 1px solid var(--och-border); border-radius: 15px; padding: 10px; display: grid; gap: 12px; }
+.och-home .och-skeleton div, .och-home .och-skeleton span { background: var(--och-mint); border-radius: 7px; }
+.och-home .och-skeleton div { aspect-ratio: 16/11; }
+.och-home .och-skeleton span { height: 14px; }
+.och-home .och-skeleton span:last-child { width: 50%; }
+
+@media (max-width: 950px) {
+  .och-home .och-category-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .och-home .och-service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .customer-portal .oc-homepage.och-home { padding: 10px 0 24px; }
+  .och-home .och-hero { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); min-height: 202px; border-radius: 17px; }
+  .och-home .och-hero-no-photo { grid-template-columns: 1fr; min-height: 0; }
+  .och-home .och-hero-copy { padding: 17px 12px 22px 17px; gap: 9px; }
+  .och-home .och-hero h1 { font-size: clamp(24px, 6.4vw, 34px); max-width: none; line-height: 1.08; letter-spacing: -.035em; }
+  .och-home .och-hero p { font-size: 12px; line-height: 1.4; }
+  .och-home .och-hero-action { min-height: 38px; padding: 8px 10px; font-size: 12px; gap: 6px; border-radius: 8px; }
+  .och-home .och-hero-photo img { object-position: 53% center; }
+  .och-home .och-carousel-controls { position: relative; grid-column: 1/-1; justify-self: end; right: auto; bottom: auto; margin: 0 9px 9px; }
+  .och-home .och-carousel-controls > button { width: 31px; height: 31px; }
+  .och-home .och-section { margin-top: 23px; }
+  .och-home .och-heading { margin-bottom: 11px; gap: 3px 7px; }
+  .och-home .och-heading h2 { font-size: 21px; letter-spacing: -.03em; }
+  .och-home .och-link { font-size: 12px; min-height: 30px; }
+  .och-home .och-category-grid { gap: 8px; }
+  .och-home .och-category { border-radius: 12px; }
+  .och-home .och-category-photo { aspect-ratio: 1.17; }
+  .och-home .och-category-name { min-height: 41px; padding: 7px 3px; font-size: 12px; }
+  .och-home .och-promo-track { grid-auto-columns: minmax(142px, 48%); gap: 10px; }
+  .och-home .och-promo { border-radius: 12px; }
+  .och-home .och-promo-copy { padding: 9px 10px; gap: 5px; }
+  .och-home .och-promo-copy strong { font-size: 13px; }
+  .och-home .och-promo-copy > span { font-size: 12px; }
+  .och-home .och-catalog { scroll-margin-top: 180px; }
+  .och-home .och-service-grid { gap: 10px; }
+  .och-home .och-service-item { gap: 6px; }
+  .och-home .och-service-item > .oc-service-card { border-radius: 13px; }
+  .och-home .oc-service-content { padding: 10px; }
+  .och-home .oc-service-content h3 { font-size: 15px; line-height: 1.28; margin: 4px 0 7px; }
+  .och-home .oc-service-meta { flex-wrap: wrap; gap: 4px; font-size: 11px; }
+  .och-home .oc-service-description, .och-home .oc-service-includes { font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+  .och-home .oc-service-price strong { font-size: 18px; }
+  .och-home .oc-service-category { font-size: 10px; max-width: calc(100% - 12px); }
+  .och-home .och-add { font-size: 12px; }
+}
+@media (max-width: 350px) {
+  .och-home .och-hero { grid-template-columns: 1fr; }
+  .och-home .och-hero-photo { aspect-ratio: 2.5; min-height: 0; }
+  .och-home .och-category-name { font-size: 11px; }
+  .och-home .och-service-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .och-home *, .och-home *::before, .och-home *::after { transition: none !important; scroll-behavior: auto !important; }
+}

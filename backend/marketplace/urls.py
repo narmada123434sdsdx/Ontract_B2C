@@ -10,6 +10,8 @@ from .routes import (
     payment_routes,
     contractor_management_routes,
     otp_routes,
+    customer_profile_routes,
+
 )
 
 
@@ -42,6 +44,7 @@ urlpatterns = [
     path("bookings/<int:pk>/complaint/", payment_routes.booking_complaint),
     path("bookings/<int:pk>/accept-correction/", payment_routes.accept_corrected_work),
     path("complaints/photos/<int:pk>/", payment_routes.complaint_photo),
+    path("profile/", customer_profile_routes.customer_profile_details),
 ]
 
 

@@ -3,6 +3,8 @@ import React from "react";
 import HeroSection from "../components/HeroSection";
 import ServiceCard from "../components/ServiceCard";
 import PromotionalBanner from "../components/PromotionalBanner";
+import CategoryServices from "./CategoryServices";
+
 
 // =========================================================
 // CUSTOMER SERVICE BROWSING
@@ -24,10 +26,13 @@ export default function BrowseServices({
   onRetry,
   addToCart,
   cartIds = [],
+  removeFromCart,
+  openCart,
+  busy = false,
 }) {
   const isFiltered = category !== 0 || Boolean(search.trim());
 
-  const selectedCategory = categories.find((item) => item.id === category);
+  const selectedCategory = categories.find((item) => String(item.id) === String(category));
   const featuredServices = isFiltered
     ? []
     : services
@@ -45,8 +50,13 @@ export default function BrowseServices({
   }
 
   function handleCategorySelect(categoryId) {
+    setSearch("");
     setCategory(categoryId);
-    scrollToCatalog();
+    if (categoryId && String(categoryId) !== "0") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    } else {
+      scrollToCatalog();
+    }
   }
 
   function clearFilters() {
@@ -63,7 +73,9 @@ export default function BrowseServices({
       const service = services.find((item) => item.id === banner.service_id);
 
       if (service) {
-        choose(service);
+        setCategory(service.category?.id || 0);
+        setSearch(service.name || "");
+        window.scrollTo({ top: 0, behavior: "auto" });
         return;
       }
     }
@@ -94,6 +106,39 @@ export default function BrowseServices({
   // =======================================================
   // CUSTOMER HOMEPAGE
   // =======================================================
+
+  if (selectedCategory) {
+    const categoryServices = visible.filter((service) =>
+      service.active !== false && String(service.category?.id) === String(selectedCategory.id)
+    );
+    const categoryBanner = banners.find((banner) =>
+      banner.is_active !== false &&
+      String(banner.placement || "HERO").toUpperCase() === "HERO" &&
+      String(banner.category_id ?? banner.category?.id ?? banner.category) === String(selectedCategory.id)
+    );
+
+    return (
+      <CategoryServices
+        key={selectedCategory.id}
+        category={selectedCategory}
+        categoryBanner={categoryBanner}
+        categoryServices={categoryServices}
+        allServices={services}
+        query={search.trim()}
+        loading={loading}
+        catalogError={catalogError}
+        onRetry={onRetry}
+        onBack={() => { clearFilters(); window.scrollTo({ top: 0, behavior: "auto" }); }}
+        clearSearch={() => setSearch("")}
+        rupees={rupees}
+        cartIds={cartIds}
+        addToCart={addToCart}
+        removeFromCart={removeFromCart}
+        openCart={openCart}
+        busy={busy}
+      />
+    );
+  }
 
   return (
     <div className="oc-homepage">

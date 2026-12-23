@@ -131,7 +131,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='paymentorder',
-            constraint=models.CheckConstraint(condition=models.Q(('amount_minor__gt', 0)), name='payment_order_positive_amount'),
+            constraint=models.CheckConstraint(check=models.Q(('amount_minor__gt', 0)), name='payment_order_positive_amount'),
         ),
         migrations.AddIndex(
             model_name='paymentattempt',
@@ -139,6 +139,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='paymentattempt',
-            constraint=models.CheckConstraint(condition=models.Q(('amount_minor__gt', 0)), name='payment_attempt_positive_amount'),
+            constraint=models.CheckConstraint(check=models.Q(('amount_minor__gt', 0)), name='payment_attempt_positive_amount'),
         ),
     ]
