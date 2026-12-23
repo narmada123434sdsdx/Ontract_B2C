@@ -59,6 +59,7 @@ def eligible_queryset(category_id, booking=None):
     qs = Contractor.objects.filter(
         Q(category_id=category_id) | Q(pk__in=skilled_ids),
         user__is_active=True, user__is_staff=False,
+        profile_review_status="APPROVED",
     )
     if booking is not None:
         qs = qs.exclude(pk__in=BookingAssignment.objects.filter(

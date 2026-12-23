@@ -4,7 +4,11 @@ export default function api(path, data) {
   return apiClient(path, data);
 }
 
-export function createPaymentOrder(bookingId, idempotencyKey) {
+// Create or safely reuse a Razorpay order.
+export function createPaymentOrder(
+  bookingId,
+  idempotencyKey,
+) {
   return api(
     `bookings/${bookingId}/payment/order/`,
     {
@@ -13,6 +17,7 @@ export function createPaymentOrder(bookingId, idempotencyKey) {
   );
 }
 
+// Verify the Razorpay checkout response.
 export function verifyPayment(bookingId, payment) {
   return api(
     `bookings/${bookingId}/payment/verify/`,
@@ -24,6 +29,15 @@ export function verifyPayment(bookingId, payment) {
   );
 }
 
+// Check actual gateway status and recover payment.
+export function checkPaymentStatus(bookingId) {
+  return api(
+    `bookings/${bookingId}/payment/status/`,
+    {},
+  );
+}
+
+// Retrieve the latest customer bookings.
 export function fetchCustomerBookings() {
   return api("bookings/");
 }

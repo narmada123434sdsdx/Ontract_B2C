@@ -1,9 +1,14 @@
-import { useCallback, useRef, useState } from "react";
+import {
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 
 import {
   createPaymentOrder,
   verifyPayment,
   fetchCustomerBookings,
+  checkPaymentStatus,
 } from "../customerApi";
 
 import {
@@ -16,6 +21,13 @@ import {
 // =========================================================
 
 const STORAGE_PREFIX = "ontract-payment-request-v1";
+
+const BUSY_STATES = [
+  "creating",
+  "checkout",
+  "verifying",
+  "checking",
+];
 
 function storageKey(customerId, bookingId) {
   return `${STORAGE_PREFIX}:${customerId}:${bookingId}`;
@@ -69,13 +81,15 @@ function clearIdempotencyKey(customerId, bookingId) {
 }
 
 // =========================================================
-// CHECK SERVER-CONFIRMED PAYMENT STATUS
+// SERVER-CONFIRMED PAYMENT
 // =========================================================
 
 function isRecordedPayment(booking) {
   return (
     ["PAID", "COMPLETED"].includes(booking?.status) &&
-    ["PAID", "TEST_PAID"].includes(booking?.payment_status) &&
+    ["PAID", "TEST_PAID"].includes(
+      booking?.payment_status,
+    ) &&
     booking?.receipt?.mode === "RAZORPAY"
   );
 }
@@ -93,84 +107,214 @@ export default function useRazorpayPayment({
   const paymentLock = useRef(false);
 
   const sessionRef = useRef(user);
-
   sessionRef.current = user;
 
-  const [paymentState, setPaymentState] = useState({
-    bookingId: null,
-    status: "idle",
-    message: "",
-  });
+  const [paymentStates, setPaymentStates] = useState({});
 
-  const payBooking = useCallback(
+  const customerId = user?.id;
+
+  // Keep payment state isolated by customer and booking.
+  const paymentState =
+    paymentStates[customerId] || {};
+
+  const paymentBusy = Object.values(
+    paymentState,
+  ).some((state) =>
+    BUSY_STATES.includes(state.status),
+  );
+
+  // =======================================================
+  // SESSION VALIDATION
+  // =======================================================
+
+  const sameCustomer = useCallback(() => {
+    return (
+      customerId != null &&
+      sessionRef.current?.id === customerId &&
+      sessionRef.current?.sessionId === user?.sessionId
+    );
+  }, [customerId, user?.sessionId]);
+
+  // =======================================================
+  // UPDATE PAYMENT STATE
+  // =======================================================
+
+  const updateState = useCallback(
+    (bookingId, status, message = "") => {
+      if (!sameCustomer()) return;
+
+      setPaymentStates((previous) => ({
+        ...previous,
+
+        [customerId]: {
+          ...previous[customerId],
+
+          [bookingId]: {
+            bookingId,
+            status,
+            message,
+          },
+        },
+      }));
+    },
+    [customerId, sameCustomer],
+  );
+
+  // =======================================================
+  // REFRESH CUSTOMER BOOKINGS
+  // =======================================================
+
+  const refreshPaymentStatus = useCallback(
+    async (bookingId) => {
+      if (!sameCustomer()) return null;
+
+      const bookings = await fetchCustomerBookings();
+
+      if (!sameCustomer()) return null;
+
+      if (!Array.isArray(bookings)) {
+        throw new Error(
+          "Invalid booking response from server.",
+        );
+      }
+
+      setBookings(bookings);
+
+      return (
+        bookings.find(
+          (booking) => booking.id === bookingId,
+        ) || null
+      );
+    },
+    [sameCustomer, setBookings],
+  );
+
+  // =======================================================
+  // SUCCESSFUL PAYMENT
+  // =======================================================
+
+  const completePayment = useCallback(
+    (booking) => {
+      if (!sameCustomer()) return;
+
+      clearIdempotencyKey(
+        customerId,
+        booking.id,
+      );
+
+      updateState(
+        booking.id,
+        "success",
+        "Payment verified successfully.",
+      );
+
+      setError("");
+
+      setNotice(
+        booking.payment_status === "TEST_PAID"
+          ? "Test payment successful. No real money was charged."
+          : "Payment completed successfully.",
+      );
+    },
+    [
+      customerId,
+      sameCustomer,
+      updateState,
+      setError,
+      setNotice,
+    ],
+  );
+
+  // =======================================================
+  // CHECK ACTUAL GATEWAY PAYMENT STATUS
+  // =======================================================
+
+  const recoverPayment = useCallback(
     async (booking) => {
-      if (paymentLock.current) return;
-
-      if (!user?.id) {
-        setError("Please sign in before making a payment.");
-        return;
-      }
-
-      if (booking.status !== "SERVICE_COMPLETED") {
-        setError("This booking is not eligible for payment.");
-        return;
-      }
-
-      const customerId = user.id;
+      if (!sameCustomer()) return;
 
       const bookingId = booking.id;
 
-      let checkoutSubmitted = false;
+      updateState(
+        bookingId,
+        "checking",
+        "Checking payment status with Razorpay...",
+      );
 
-      function sameCustomer() {
-        return (
-          sessionRef.current?.id === customerId &&
-          sessionRef.current?.sessionId === user.sessionId
+      const result = await checkPaymentStatus(
+        bookingId,
+      );
+
+      if (!sameCustomer()) return;
+
+      if (result?.booking_id !== bookingId) {
+        throw new Error(
+          "Invalid payment recovery response.",
         );
       }
 
-      function updateState(status, message = "") {
-        if (!sameCustomer()) return;
+      const latestBooking =
+        await refreshPaymentStatus(bookingId);
 
-        setPaymentState({
+      if (!sameCustomer()) return;
+
+      // The backend may have recovered a captured payment.
+      if (isRecordedPayment(latestBooking)) {
+        completePayment(latestBooking);
+        return;
+      }
+
+      // Only the backend can authorize a retry.
+      if (
+        result.status === "RETRY_ALLOWED" &&
+        result.retry_allowed === true &&
+        latestBooking?.status === "SERVICE_COMPLETED"
+      ) {
+        updateState(
           bookingId,
-          status,
-          message,
-        });
-      }
-
-      async function refreshPaymentStatus() {
-        if (!sameCustomer()) return null;
-
-        const bookings = await fetchCustomerBookings();
-
-        if (!sameCustomer()) return null;
-
-        if (!Array.isArray(bookings)) {
-          throw new Error("Invalid booking history response.");
-        }
-
-        setBookings(bookings);
-
-        return (
-          bookings.find(
-            (item) => item.id === bookingId,
-          ) || null
+          "retry_allowed",
+          "No completed payment found. You may retry safely using the existing order.",
         );
+
+        setNotice("");
+        setError("");
+
+        return;
       }
 
-      function completePayment(recordedBooking) {
-        clearIdempotencyKey(customerId, bookingId);
+      // Never permit another payment when the result
+      // is processing, inconsistent or uncertain.
+      updateState(
+        bookingId,
+        "pending",
+        result.status === "PAID"
+          ? "Payment recorded. Refresh your bookings to view the receipt."
+          : result.message ||
+              "Payment confirmation is pending. Please do not pay again.",
+      );
+    },
+    [
+      sameCustomer,
+      updateState,
+      refreshPaymentStatus,
+      completePayment,
+      setNotice,
+      setError,
+    ],
+  );
 
-        updateState("success", "Payment verified successfully.");
+  // =======================================================
+  // MANUAL PAYMENT STATUS CHECK
+  // =======================================================
 
-        if (sameCustomer()) {
-          setNotice(
-            recordedBooking.payment_status === "TEST_PAID"
-              ? "Test payment verified successfully. No real money was charged."
-              : "Payment verified successfully.",
-          );
-        }
+  const recoverBookingPayment = useCallback(
+    async (booking) => {
+      if (
+        paymentLock.current ||
+        !sameCustomer() ||
+        !booking?.id
+      ) {
+        return;
       }
 
       paymentLock.current = true;
@@ -178,22 +322,75 @@ export default function useRazorpayPayment({
       setError("");
       setNotice("");
 
+      try {
+        await recoverPayment(booking);
+      } catch {
+        updateState(
+          booking.id,
+          "pending",
+          "Unable to confirm payment status. Please check again before paying.",
+        );
+      } finally {
+        paymentLock.current = false;
+      }
+    },
+    [
+      sameCustomer,
+      recoverPayment,
+      updateState,
+      setError,
+      setNotice,
+    ],
+  );
+
+  // =======================================================
+  // CREATE ORDER AND OPEN CHECKOUT
+  // =======================================================
+
+  const payBooking = useCallback(
+    async (booking) => {
+      if (
+        paymentLock.current ||
+        !sameCustomer() ||
+        !booking?.id ||
+        booking.status !== "SERVICE_COMPLETED"
+      ) {
+        return;
+      }
+
+      const bookingId = booking.id;
+
+      if (
+        paymentState[bookingId]?.status === "pending"
+      ) {
+        return;
+      }
+
+      paymentLock.current = true;
+
+      let orderRequested = false;
+
+      setError("");
+      setNotice("");
+
       updateState(
+        bookingId,
         "creating",
         "Preparing secure payment...",
       );
 
       try {
-        // Load checkout before reserving a gateway order.
-
         await loadRazorpayCheckout();
 
         if (!sameCustomer()) return;
 
-        const idempotencyKey = getIdempotencyKey(
-          customerId,
-          bookingId,
-        );
+        const idempotencyKey =
+          getIdempotencyKey(
+            customerId,
+            bookingId,
+          );
+
+        orderRequested = true;
 
         const order = await createPaymentOrder(
           bookingId,
@@ -203,6 +400,7 @@ export default function useRazorpayPayment({
         if (!sameCustomer()) return;
 
         updateState(
+          bookingId,
           "checkout",
           "Complete your payment in the secure checkout.",
         );
@@ -213,31 +411,31 @@ export default function useRazorpayPayment({
           customer: user,
 
           onFailure: (message) => {
-            updateState("checkout", message);
+            updateState(
+              bookingId,
+              "checkout",
+              message,
+            );
           },
         });
 
         if (!sameCustomer()) return;
 
+        // Checkout closed without a success callback.
+        // Ask the backend whether retry is allowed.
         if (result.status === "dismissed") {
-          const latestBooking =
-            await refreshPaymentStatus();
-
-          if (isRecordedPayment(latestBooking)) {
-            completePayment(latestBooking);
-          } else {
-            updateState(
-              "pending",
-              "Checkout closed. Refresh your payment status before trying again.",
-            );
-          }
-
+          await recoverPayment(booking);
           return;
         }
 
-        checkoutSubmitted = true;
+        if (result.status !== "submitted") {
+          throw new Error(
+            "Unexpected checkout response.",
+          );
+        }
 
         updateState(
+          bookingId,
           "verifying",
           "Verifying payment with the server...",
         );
@@ -251,75 +449,73 @@ export default function useRazorpayPayment({
 
         if (!isRecordedPayment(verifiedBooking)) {
           throw new Error(
-            "Payment confirmation is still pending.",
+            "Payment confirmation is pending.",
           );
         }
 
         completePayment(verifiedBooking);
 
         try {
-          await refreshPaymentStatus();
+          await refreshPaymentStatus(bookingId);
         } catch {
           if (sameCustomer()) {
             setNotice(
-              "Payment verified. Refresh My bookings to view the updated receipt.",
+              "Payment verified. Refresh My bookings to view the receipt.",
             );
           }
         }
       } catch (error) {
         if (!sameCustomer()) return;
 
-        // The webhook may already have recorded the payment.
+        // An order request or checkout may have succeeded
+        // even if the browser did not receive the response.
+        if (orderRequested) {
+          try {
+            await recoverPayment(booking);
+          } catch {
+            updateState(
+              bookingId,
+              "pending",
+              "Payment status is uncertain. Please check payment status before trying again.",
+            );
+          }
 
-        let latestBooking = null;
-
-        try {
-          latestBooking = await refreshPaymentStatus();
-        } catch {
-          // Preserve the original payment outcome.
-        }
-
-        if (!sameCustomer()) return;
-
-        if (isRecordedPayment(latestBooking)) {
-          completePayment(latestBooking);
           return;
         }
 
-        if (checkoutSubmitted || error.status === 409) {
-          updateState(
-            "pending",
-            "Payment confirmation is pending. Do not pay again until the payment status is confirmed.",
-          );
+        // Failure occurred before requesting an order.
+        updateState(
+          bookingId,
+          "error",
+          error.message ||
+            "Unable to start payment.",
+        );
 
-          setNotice(
-            "Refresh your bookings to check the latest payment status.",
-          );
-        } else {
-          updateState(
-            "error",
-            error.message || "Unable to start payment.",
-          );
-
-          setError(
-            error.message || "Unable to start payment.",
-          );
-        }
+        setError(
+          error.message ||
+            "Unable to start payment.",
+        );
       } finally {
         paymentLock.current = false;
       }
     },
-    [user, setBookings, setError, setNotice],
+    [
+      user,
+      customerId,
+      paymentState,
+      sameCustomer,
+      updateState,
+      recoverPayment,
+      completePayment,
+      refreshPaymentStatus,
+      setError,
+      setNotice,
+    ],
   );
-
-  const paymentBusy = [
-    "creating",
-    "checkout",
-    "verifying",
-  ].includes(paymentState.status);
 
   return {
     payBooking,
+    recoverBookingPayment,
     paymentState,
     paymentBusy,
   };

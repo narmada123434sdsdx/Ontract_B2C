@@ -1,9 +1,10 @@
 import logging
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from ..repositories import (
     booking_repository,
@@ -12,8 +13,11 @@ from ..repositories import (
 
 from ..models import (
     Booking,
+    BookingComplaint,
     PaymentOrder,
     PaymentAttempt,
+    ProviderSettlement,
+    Contractor,
 )
 
 from ..exceptions import (
@@ -21,6 +25,7 @@ from ..exceptions import (
     WorkflowError,
     PaymentGatewayError,
     PaymentGatewayUnavailable,
+    PaymentGatewayTimeout,
     PaymentVerificationError,
     PaymentConflictError,
 )
@@ -88,6 +93,12 @@ def _validate_payment_eligibility(booking):
         raise WorkflowError(
             "Payment is available after the provider "
             "completes the service."
+        )
+
+    complaint = getattr(booking, "complaint", None)
+    if complaint is not None and complaint.status != BookingComplaint.Status.CLOSED:
+        raise WorkflowError(
+            "Resolve the service complaint and accept the corrected work before payment."
         )
 
 
@@ -187,6 +198,7 @@ def create_payment_order(
     customer,
     idempotency_key,
 ):
+    from . import payment_recovery_service
 
     _ensure_gateway_enabled()
 
@@ -194,17 +206,15 @@ def create_payment_order(
         idempotency_key
     )
 
-    # External network calls must not run inside
-    # a surrounding database transaction.
     if transaction.get_connection().in_atomic_block:
         raise RuntimeError(
             "Payment order creation requires "
             "an independent transaction boundary."
         )
 
-    # -----------------------------------------------------
-    # PHASE 1: RESERVE ORDER IN POSTGRESQL
-    # -----------------------------------------------------
+    # =====================================================
+    # PHASE 1: VALIDATE AND RESERVE LOCAL PAYMENT ORDER
+    # =====================================================
 
     with transaction.atomic():
 
@@ -230,6 +240,7 @@ def create_payment_order(
         )
 
         if existing_order is None:
+
             existing_order = (
                 payment_repository.active_payment_order(
                     booking.pk
@@ -243,27 +254,112 @@ def create_payment_order(
                 amount_minor,
             )
 
-            return _checkout_response(existing_order)
+            order_id = existing_order.pk
+            gateway_order_id = existing_order.gateway_order_id
+            reuse_existing_order = True
 
-        payment_order = (
-            payment_repository.reserve_payment_order(
-                booking=booking,
-                idempotency_key=idempotency_key,
-                amount_minor=amount_minor,
-                currency=settings.PAYMENT_CURRENCY,
-                gateway_mode=settings.PAYMENT_MODE,
+        else:
+
+            payment_order = (
+                payment_repository.reserve_payment_order(
+                    booking=booking,
+                    idempotency_key=idempotency_key,
+                    amount_minor=amount_minor,
+                    currency=settings.PAYMENT_CURRENCY,
+                    gateway_mode=settings.PAYMENT_MODE,
+                )
+            )
+
+            order_id = payment_order.pk
+            receipt = payment_order.receipt
+            booking_reference = booking.booking_reference
+
+            reuse_existing_order = False
+
+    # =====================================================
+    # PHASE 2A: VERIFY EXISTING ORDER BEFORE REUSE
+    # =====================================================
+
+    if reuse_existing_order:
+
+        recovery = (
+            payment_recovery_service.recover_customer_payment(
+                pk=pk,
+                customer=customer,
             )
         )
 
-        order_id = payment_order.pk
-        receipt = payment_order.receipt
-        booking_reference = booking.booking_reference
+        recovery_status = recovery.get("status")
 
-    # -----------------------------------------------------
-    # PHASE 2: CALL RAZORPAY OUTSIDE DATABASE TRANSACTION
-    # -----------------------------------------------------
+        if recovery_status == "PAID":
+
+            raise PaymentConflictError(
+                "Payment has already been completed. "
+                "Refresh your booking to view the receipt."
+            )
+
+        if (
+            recovery_status != "RETRY_ALLOWED"
+            or recovery.get("retry_allowed") is not True
+        ):
+
+            raise PaymentConflictError(
+                recovery.get("message")
+                or "Payment status requires verification. "
+                "Please do not pay again."
+            )
+
+        # Recheck local state after the gateway request.
+
+        with transaction.atomic():
+
+            booking = (
+                booking_repository.lock_customer_booking(
+                    pk,
+                    customer,
+                )
+            )
+
+            if booking is None:
+                raise RecordNotFound
+
+            _validate_payment_eligibility(booking)
+
+            order = payment_repository.lock_payment_order(
+                order_id
+            )
+
+            if (
+                order is None
+                or order.booking_id != booking.pk
+                or order.gateway_order_id != gateway_order_id
+            ):
+
+                raise PaymentConflictError(
+                    "Payment order state has changed. "
+                    "Please check payment status again."
+                )
+
+            _validate_existing_order(
+                order,
+                _amount_in_minor_units(booking.price),
+            )
+
+            logger.info(
+                "Existing payment order reused "
+                "booking_id=%s payment_order_id=%s",
+                pk,
+                order_id,
+            )
+
+            return _checkout_response(order)
+
+    # =====================================================
+    # PHASE 2B: CREATE NEW RAZORPAY ORDER
+    # =====================================================
 
     try:
+
         gateway_response = razorpay_service.create_order(
             amount_minor=amount_minor,
             receipt=receipt,
@@ -283,6 +379,7 @@ def create_payment_order(
                 and order.status
                 == PaymentOrder.Status.CREATING
             ):
+
                 payment_repository.mark_order_unknown(
                     order,
                     type(exc).__name__,
@@ -297,9 +394,9 @@ def create_payment_order(
 
         raise
 
-    # -----------------------------------------------------
+    # =====================================================
     # PHASE 3: PERSIST GATEWAY RESPONSE
-    # -----------------------------------------------------
+    # =====================================================
 
     with transaction.atomic():
 
@@ -308,11 +405,13 @@ def create_payment_order(
         )
 
         if order is None:
+
             raise PaymentConflictError(
                 "Payment order requires reconciliation."
             )
 
         if order.status != PaymentOrder.Status.CREATING:
+
             raise PaymentConflictError(
                 "Payment order state has changed."
             )
@@ -330,8 +429,6 @@ def create_payment_order(
     )
 
     return _checkout_response(order)
-
-
 # =========================================================
 # GATEWAY PAYMENT VALIDATION
 # =========================================================
@@ -797,6 +894,90 @@ def record_demo_settlement(pk):
         )
 
     return payment_repository.booking_with_payment_data(pk)
+
+
+def transfer_contractor_pending(contractor_id, admin):
+    """Submit all currently eligible captured payments for one contractor to Route."""
+    from uuid import uuid4
+
+    contractor = Contractor.objects.filter(pk=contractor_id).first()
+    if contractor is None:
+        raise RecordNotFound
+    if not contractor.razorpay_admin_approved:
+        raise WorkflowError("Admin approval of this contractor's bank account is required before payout.", status_code=409)
+    if contractor.razorpay_account_status != "ACTIVATED" or not contractor.razorpay_account_id:
+        raise WorkflowError("Razorpay is still verifying this contractor's linked bank account.", status_code=409)
+
+    batch_id = uuid4()
+    booking_ids = list(Booking.objects.filter(
+        contractor=contractor,
+        status=Booking.Status.PAID,
+        payment__mode="RAZORPAY",
+        payment__gateway_mode=settings.PAYMENT_MODE,
+        payment__payment_attempt__status=PaymentAttempt.Status.CAPTURED,
+        settlement__isnull=True,
+    ).values_list("id", flat=True))
+    submitted, failed = [], []
+    for booking_id in booking_ids:
+        with transaction.atomic():
+            # Lock only the booking row. Locking joined nullable relations makes
+            # PostgreSQL reject the query with FOR UPDATE on the outer join side.
+            booking = Booking.objects.select_for_update().get(pk=booking_id)
+            if ProviderSettlement.objects.filter(booking=booking).exists():
+                continue
+            payment = payment_repository.payment_for_booking(booking)
+            complaint = getattr(booking, "complaint", None)
+            if (booking.status != Booking.Status.PAID or payment is None
+                    or payment.payment_attempt_id is None
+                    or payment.payment_attempt.status != PaymentAttempt.Status.CAPTURED
+                    or (complaint is not None and complaint.status != BookingComplaint.Status.CLOSED)
+                    or payment.amount != booking.price
+                    or booking.provider_amount + booking.commission_amount != booking.price):
+                continue
+            settlement = ProviderSettlement.objects.create(
+                booking=booking, contractor=contractor,
+                amount=booking.provider_amount, commission=booking.commission_amount,
+                mode="MOCK" if settings.PAYOUT_PROVIDER == "mock" else "RAZORPAY_ROUTE", payout_batch_id=batch_id,
+                transfer_status="INITIATING", settled_by=admin,
+            )
+        if settings.PAYOUT_PROVIDER == "mock":
+            transfer_id = f"mock_trf_{settlement.pk}"
+            ProviderSettlement.objects.filter(pk=settlement.pk).update(
+                gateway_transfer_id=transfer_id, payout_reference=transfer_id,
+                transfer_status="CLEARED", transfer_error="", updated_at=timezone.now(),
+            )
+            submitted.append(transfer_id)
+            continue
+        try:
+            transfer = razorpay_service.create_payment_transfer(
+                payment_id=payment.payment_attempt.gateway_payment_id,
+                account_id=contractor.razorpay_account_id,
+                amount_minor=int(settlement.amount * 100),
+                reference=booking.booking_reference,
+            )
+            status = str(transfer.get("status") or "created").upper()
+            mapped = "CLEARED" if status == "PROCESSED" else "FAILED" if status == "FAILED" else "PROCESSING"
+            ProviderSettlement.objects.filter(pk=settlement.pk).update(
+                gateway_transfer_id=transfer["id"], payout_reference=transfer["id"],
+                transfer_status=mapped, transfer_error="", updated_at=timezone.now(),
+            )
+            submitted.append(transfer["id"])
+        except PaymentGatewayTimeout as error:
+            # A timeout can happen after Razorpay accepted the request. Keep this
+            # locked from automatic retry and require reconciliation.
+            ProviderSettlement.objects.filter(pk=settlement.pk).update(
+                transfer_status="REVIEW", transfer_error="Gateway timed out; reconcile before retrying.", updated_at=timezone.now(),
+            )
+            failed.append(booking.booking_reference)
+        except WorkflowError as error:
+            ProviderSettlement.objects.filter(pk=settlement.pk).update(
+                transfer_status="FAILED", transfer_error=str(error)[:240], updated_at=timezone.now(),
+            )
+            failed.append(booking.booking_reference)
+    if not submitted and not failed:
+        raise WorkflowError("No eligible unpaid contractor transfers were found.", status_code=409)
+    return {"batch_id": str(batch_id), "submitted": len(submitted), "failed": len(failed),
+            "transfer_ids": submitted, "failed_bookings": failed}
 # =========================================================
 # EXISTING CUSTOMER REVIEW
 # =========================================================

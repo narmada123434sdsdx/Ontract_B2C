@@ -41,6 +41,9 @@ urlpatterns = [
         customer_routes.cancel,
     ),
     path("bookings/cart/", cart_routes.checkout_cart),
+    path("bookings/<int:pk>/complaint/", payment_routes.booking_complaint),
+    path("bookings/<int:pk>/accept-correction/", payment_routes.accept_corrected_work),
+    path("complaints/photos/<int:pk>/", payment_routes.complaint_photo),
     path("profile/", customer_profile_routes.customer_profile_details),
 ]
 
@@ -56,6 +59,8 @@ urlpatterns += [
     path("admin/logout/", customer_routes.sign_out),
     path("admin/admins/", admin_routes.admin_admins),
     path("admin/overview/", admin_routes.admin_overview),
+    path("admin/complaints/", admin_routes.admin_complaints),
+    path("admin/complaints/<int:pk>/action/", admin_routes.admin_complaint_action),
 
     # Booking management
     path("admin/bookings/", admin_routes.admin_bookings),
@@ -121,9 +126,19 @@ urlpatterns += [
         payment_routes.demo_settlement,
     ),
     path(
+        "admin/bookings/<int:pk>/simulate-contractor-payout/",
+        payment_routes.test_contractor_payout,
+    ),
+    path(
         "admin/finance/",
         admin_routes.admin_finance,
     ),
+    path(
+        "admin/contractors/<int:pk>/payouts/",
+        admin_routes.admin_contractor_batch_payout,
+    ),
+    path("admin/route-onboarding/", admin_routes.admin_route_onboarding),
+    path("admin/route-onboarding/<int:pk>/review/", admin_routes.admin_review_route_onboarding),
 ]
 
 
@@ -177,8 +192,27 @@ urlpatterns += [
         contractor_routes.contractor_jobs,
     ),
     path(
+        "contractor/finance/",
+        contractor_routes.contractor_finance,
+    ),
+    path("contractor/profile/", contractor_routes.contractor_profile),
+    path("contractor/bank-details/", contractor_routes.contractor_submit_bank_details),
+    path(
         "contractor/jobs/<int:pk>/action/",
         contractor_routes.contractor_action,
+    ),
+]
+
+
+# =========================================================
+# PAYMENT RECOVERY API
+# =========================================================
+
+urlpatterns += [
+    path(
+        "bookings/<int:pk>/payment/status/",
+        payment_routes.payment_status,
+        name="customer_payment_status",
     ),
 ]
 

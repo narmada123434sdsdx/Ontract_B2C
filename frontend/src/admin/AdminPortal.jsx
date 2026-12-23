@@ -25,6 +25,7 @@ import ContractorManagement from "./pages/ContractorManagement";
 import AdminCategories from "./pages/AdminCategories";
 import AdminServices from "./pages/AdminServices";
 import AdminHomepage from "./pages/AdminHomepage";
+import AdminComplaints from "./pages/AdminComplaints";
 
 import "./styles/admin.css";
 
@@ -43,6 +44,7 @@ const sections = [
   "Homepage",
   "Contractors",
   "Applications",
+  "Complaints",
   "Finance",
   "Admins",
 ];
@@ -132,7 +134,7 @@ export default function AdminPortal() {
   function load(s) {
     const version = ++requestVersion.current;
 
-    if (["Admins", "Applications", "Homepage", "Contractors"].includes(s)) {
+    if (["Admins", "Applications", "Homepage", "Contractors", "Complaints"].includes(s)) {
       setRows([]);
       setLoading(false);
       return Promise.resolve();
@@ -151,6 +153,8 @@ export default function AdminPortal() {
           ]
         : s === "Bookings"
           ? [api("admin/bookings/"), api("admin/contractors/")]
+          : s === "Finance"
+          ? [api("admin/finance/")]
           : s === "Services"
             ? [api("admin/services/"), api("admin/categories/")]
             : [api("admin/" + s.toLowerCase() + "/")];
@@ -163,6 +167,8 @@ export default function AdminPortal() {
           setStats(a);
           setRows(b);
           setContractors(c);
+        } else if (s === "Finance") {
+          setRows(a);
         } else {
           setRows(a);
 
@@ -390,13 +396,16 @@ export default function AdminPortal() {
   }
 
   // =======================================================
-  // DEMO CONTRACTOR SETTLEMENT
+  // TEST / DEMO CONTRACTOR SETTLEMENT
   // =======================================================
 
   async function settle(id) {
-    if (
-      !window.confirm("Record DEMO settlement? No money will be transferred.")
-    ) {
+    const row = rows.find((item) => item.id === id);
+    const testPayout = row?.payment_mode === "RAZORPAY";
+    const question = testPayout
+      ? `Submit all eligible pending transfers for ${row?.contractor_name} through Razorpay Route? Each booking is transferred separately and may process asynchronously.`
+      : "Record DEMO settlement? No money will be transferred.";
+    if (!window.confirm(question)) {
       return;
     }
 
@@ -404,9 +413,14 @@ export default function AdminPortal() {
     setError("");
 
     try {
-      await api("admin/bookings/" + id + "/settle-demo/", {});
+      await api(
+        testPayout
+          ? "admin/contractors/" + row.contractor_id + "/payouts/"
+          : "admin/bookings/" + id + "/settle-demo/",
+        {},
+      );
 
-      setSuccess("Demo settlement recorded.");
+      setSuccess(testPayout ? "Razorpay Route transfer requests submitted. Refresh to see confirmed transfer states." : "Demo settlement recorded.");
 
       await load(section);
     } catch (e) {
@@ -684,6 +698,10 @@ export default function AdminPortal() {
         <ContractorApplications initialFilter={filter} />
       </>,
     );
+  }
+
+  if (section === "Complaints") {
+    return renderLayout(<AdminComplaints />);
   }
 
   // =======================================================

@@ -7,6 +7,7 @@ const groups = [
     [
       ["Dashboard", "dashboard"],
       ["Bookings", "booking"],
+      ["Complaints", "security"],
     ],
   ],
   [

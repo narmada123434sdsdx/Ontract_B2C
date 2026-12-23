@@ -14,10 +14,11 @@ const isRecorded = r =>
 
 const isSimulation = r =>
   ["DEMO", "RAZORPAY_TEST", "ONTRACT_SANDBOX"]
-    .includes(r.payment_mode);
+    .includes(r.payment_mode) ||
+  (r.payment_mode === "RAZORPAY" && r.gateway_mode === "test");
 
 const isSettled = r =>
-  ["DEMO_SETTLED", "SETTLED"].includes(r.settlement_status);
+  ["DEMO_SETTLED", "SETTLED", "CLEARED"].includes(r.settlement_status);
 
 const ratingReady = r =>
   Number(r.rating) >= 1 && Number(r.rating) <= 5;
@@ -47,7 +48,10 @@ const date = value => {
       });
 };
 
-const modeLabel = value =>
+const modeLabel = (value, gatewayMode) =>
+  value === "RAZORPAY"
+    ? `Razorpay ${gatewayMode || "payment"}`
+    :
   ({
     DEMO: "Demo payment",
     RAZORPAY_TEST: "Razorpay test",
@@ -113,9 +117,10 @@ function matchesStatus(r, filter) {
     return (
       isRecorded(r) &&
       !isSettled(r) &&
-      ratingReady(r) &&
       isSimulation(r) &&
-      r.booking_status === "PAID"
+      r.booking_status === "PAID" &&
+      (r.payment_mode === "RAZORPAY" && r.gateway_mode === "test" || ratingReady(r)) &&
+      !["INITIATING", "PROCESSING", "FAILED", "REVIEW", "CLEARED"].includes(r.transfer_status)
     );
 
   if (filter === "SETTLED") return isSettled(r);
@@ -147,16 +152,26 @@ function SettlementBadge({ row }) {
       </span>
     );
 
+  if (row.transfer_status === "PROCESSING" || row.transfer_status === "INITIATING")
+    return <span className="fin-badge fin-warn">Razorpay processing</span>;
+
+  if (["FAILED", "REVIEW"].includes(row.transfer_status))
+    return <span className="fin-badge fin-warn" title={row.transfer_error || "Transfer failed"}>Transfer failed · review</span>;
+
   if (isSettled(row))
     return (
       <span className="fin-badge fin-ok">
-        {isSimulation(row) ? "Demo settled" : "Settled"}
+        {row.payment_mode === "RAZORPAY" && row.gateway_mode === "test"
+          ? "Test payout recorded"
+          : isSimulation(row) ? "Demo settled" : "Settled"}
       </span>
     );
 
   return (
     <span className="fin-badge fin-warn">
-      {ratingReady(row) ? "Pending settlement" : "Awaiting rating"}
+      {row.payment_mode === "RAZORPAY" && row.gateway_mode === "test"
+        ? "Awaiting test payout"
+        : ratingReady(row) ? "Pending settlement" : "Awaiting rating"}
     </span>
   );
 }
@@ -181,7 +196,7 @@ function PaymentDetails({ row, close, settle, busy }) {
     ["Customer", row.customer_name],
     ["Contractor", row.contractor_name],
     ["Booking status", row.booking_status],
-    ["Payment mode", modeLabel(row.payment_mode)],
+    ["Payment mode", modeLabel(row.payment_mode, row.gateway_mode)],
     ["Transaction reference", row.reference],
     ["Gateway order ID", row.gateway_order_id],
     ["Gateway payment ID", row.gateway_payment_id],
@@ -191,6 +206,8 @@ function PaymentDetails({ row, close, settle, busy }) {
       ratingReady(row) ? row.rating + "/5" : "Not submitted",
     ],
     ["Settlement recorded", date(row.settled_at)],
+    ["Payout reference", row.payout_reference],
+    ["Payout recorded by", row.payout_recorded_by],
   ];
 
   const canSettle = matchesStatus(row, "READY") && !busy;
@@ -285,13 +302,20 @@ function PaymentDetails({ row, close, settle, busy }) {
           )}
 
           {canSettle && (
+            row.payment_mode === "RAZORPAY" && !row.contractor_route_ready ? (
+              <p className="fin-help">{!row.contractor_id ? "Assign a contractor first." : row.contractor_route_status === "NOT_LINKED" ? "Contractor must submit bank details from Profile & bank details." : !row.contractor_route_admin_approved ? "Waiting for Ontract admin approval of the contractor's bank setup." : "Waiting for Razorpay to verify and activate the linked account."}</p>
+            ) : (
             <button
               type="button"
               className="ad-primary"
+              disabled={busy}
               onClick={() => settle(row.id)}
             >
-              Close &amp; demo settle
+              {row.payment_mode === "RAZORPAY"
+                ? "Transfer contractor pending dues"
+                : "Demo settle"}
             </button>
+            )
           )}
 
           {isRecorded(row) &&
@@ -388,14 +412,15 @@ export default function AdminFinance({
           <b>Payment and settlement overview</b>
           <p>
             Demo and Razorpay test transactions are recorded separately.
-            No live gateway or bank transfers are enabled.
+            Customer test payments use Razorpay. Contractor payouts follow the configured payout provider.
           </p>
         </div>
 
         <span className="fin-badge fin-warn">
-          Test / demo mode
+          {rows.some(row => row.mock_mode) ? "Mock, no real money" : "Test / demo mode"}
         </span>
       </div>
+      {rows.some(row => row.mock_mode) && <div className="ad-notice"><b>Mock, no real money</b><p>Contractor payouts in this development environment are simulated. No Razorpay Route call or bank transfer is made. Review setup under Contractors.</p></div>}
 
       <div className="fin-metrics">
         {metrics.map(m => (
@@ -540,7 +565,7 @@ export default function AdminFinance({
 
                     <td>
                       <b>{amount(r.amount)}</b>
-                      <small>{modeLabel(r.payment_mode)}</small>
+                        <small>{modeLabel(r.payment_mode, r.gateway_mode)}</small>
                       <PaymentBadge row={r} />
                     </td>
 
@@ -550,6 +575,7 @@ export default function AdminFinance({
 
                     <td>
                       <SettlementBadge row={r} />
+                      {r.payout_reference && <small>{r.payout_reference}</small>}
 
                       {ratingReady(r) && (
                         <small>Rating {r.rating}/5</small>
@@ -562,13 +588,18 @@ export default function AdminFinance({
                           View details
                         </button>
 
+                        {matchesStatus(r, "READY") && r.payment_mode === "RAZORPAY" && !r.contractor_route_ready && (
+                          <small>{!r.contractor_id ? "Assign contractor" : r.contractor_route_status === "NOT_LINKED" ? "Waiting for contractor bank setup" : !r.contractor_route_admin_approved ? "Waiting for admin approval" : "Waiting for Razorpay verification"}</small>
+                        )}
                         {matchesStatus(r, "READY") && (
                           <button
                             className="ad-primary"
-                            disabled={busy || loading}
+                            disabled={busy || loading || (r.payment_mode === "RAZORPAY" && !r.contractor_route_ready)}
                             onClick={() => settle(r.id)}
                           >
-                            Demo settle
+                            {r.payment_mode === "RAZORPAY"
+                              ? (r.mock_mode ? "Run mock contractor payout" : "Transfer contractor pending dues")
+                              : "Demo settle"}
                           </button>
                         )}
                       </div>

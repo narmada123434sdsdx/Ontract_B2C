@@ -8,7 +8,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from ..models import PaymentWebhookEvent
+from ..models import PaymentWebhookEvent, ProviderSettlement, Contractor
 
 from ..repositories import payment_repository
 
@@ -32,6 +32,11 @@ MAX_WEBHOOK_BODY_BYTES = 256 * 1024
 
 SUPPORTED_EVENTS = {
     "payment.captured",
+    "transfer.processed",
+    "transfer.failed",
+    "product.route.under_review",
+    "product.route.needs_clarification",
+    "product.route.activated",
 }
 
 
@@ -241,7 +246,24 @@ def receive_webhook(
 
     if event_type in SUPPORTED_EVENTS:
 
-        payload = _sanitize_payment_payload(data)
+        if event_type.startswith("transfer."):
+            try:
+                transfer = data["payload"]["transfer"]["entity"]
+                transfer_id = transfer["id"]
+                status = transfer["status"]
+                if (not isinstance(transfer_id, str) or not transfer_id.startswith("trf_")
+                        or status not in ("processed", "failed")):
+                    raise ValueError
+                payload = {"id": transfer_id, "status": status}
+            except (KeyError, TypeError, ValueError) as error:
+                raise PaymentVerificationError("Invalid Route transfer webhook payload.") from error
+        elif event_type.startswith("product.route."):
+            account_id = data.get("account_id")
+            if not isinstance(account_id, str) or not account_id.startswith("acc_"):
+                raise PaymentVerificationError("Invalid Route account webhook payload.")
+            payload = {"account_id": account_id}
+        else:
+            payload = _sanitize_payment_payload(data)
 
         initial_status = (
             PaymentWebhookEvent.Status.PENDING
@@ -340,6 +362,32 @@ def process_webhook_event(event_pk):
                 raise PaymentConflictError(
                     "Webhook gateway configuration mismatch."
                 )
+
+            if event.event_type in ("transfer.processed", "transfer.failed"):
+                status = "CLEARED" if event.event_type == "transfer.processed" else "FAILED"
+                updated = ProviderSettlement.objects.filter(
+                    gateway_transfer_id=event.payload["id"], mode="RAZORPAY_ROUTE"
+                ).update(transfer_status=status, transfer_error="" if status == "CLEARED" else "Razorpay marked this transfer failed.", updated_at=timezone.now())
+                if not updated:
+                    raise PaymentConflictError("Route transfer requires reconciliation.")
+                event.status = PaymentWebhookEvent.Status.PROCESSED
+                event.processed_at = timezone.now()
+                event.save(update_fields=["status", "processed_at"])
+                return {"received": True, "status": "processed"}
+
+            if event.event_type.startswith("product.route."):
+                status = {
+                    "product.route.activated": "ACTIVATED",
+                    "product.route.under_review": "VERIFICATION_PENDING",
+                    "product.route.needs_clarification": "NEEDS_CLARIFICATION",
+                }[event.event_type]
+                updated = Contractor.objects.filter(razorpay_account_id=event.payload["account_id"]).update(razorpay_account_status=status)
+                if not updated:
+                    raise PaymentConflictError("Route account requires reconciliation.")
+                event.status = PaymentWebhookEvent.Status.PROCESSED
+                event.processed_at = timezone.now()
+                event.save(update_fields=["status", "processed_at"])
+                return {"received": True, "status": "processed"}
 
             if event.event_type != "payment.captured":
                 raise PaymentConflictError(

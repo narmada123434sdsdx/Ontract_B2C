@@ -433,7 +433,7 @@ export default function LocationSelector({
           <small>{finding ? "Area lookup via BigDataCloud" : status === "error" ? (label ? "Last selected area" : "Location unavailable") : source === "device" ? "Current area" : "Your location"}</small>
           <strong role="status">{title}</strong>
         </span>
-        
+
       </button>
       {open && createPortal(
         <div className="oc-location-overlay" onClick={event => {

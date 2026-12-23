@@ -1,0 +1,10 @@
+.ac-complaint-list{display:grid;gap:14px;margin-top:18px}
+.ac-complaint-card{display:grid;gap:12px;padding:18px;border:1px solid var(--line,#e0e5db);border-radius:14px;background:#fff}
+.ac-complaint-card header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.ac-complaint-card header div{display:grid;gap:5px}
+.ac-complaint-card header small{color:var(--muted,#6f7b73)}
+.ac-complaint-card p{margin:0}
+.ac-complaint-description{white-space:pre-wrap}
+.ac-complaint-photos{display:flex;flex-wrap:wrap;gap:9px}
+.ac-complaint-photos img{width:110px;height:90px;object-fit:cover;border-radius:8px;border:1px solid var(--line,#e0e5db)}
+@media(max-width:650px){.ac-complaint-card header{display:grid}.ac-complaint-photos img{width:82px;height:72px}}

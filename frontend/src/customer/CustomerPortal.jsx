@@ -147,12 +147,13 @@ export default function CustomerPortal() {
 
   const [operationBusy, setBusy] = useState(false);
 
-  const { payBooking, paymentState, paymentBusy } = useRazorpayPayment({
-    user,
-    setBookings,
-    setError,
-    setNotice,
-  });
+  const { payBooking, recoverBookingPayment, paymentState, paymentBusy } =
+    useRazorpayPayment({
+      user,
+      setBookings,
+      setError,
+      setNotice,
+    });
 
   const busy = operationBusy || paymentBusy;
   const [loading, setLoading] = useState(true);
@@ -506,9 +507,14 @@ export default function CustomerPortal() {
   // =======================================================
 
   function addToCart(service) {
-    if (busy || checkoutLock.current) return;
+    if (sessionLoading || busy || checkoutLock.current) return;
 
     if (!service?.id) return;
+
+    if (!user) {
+      openLogin();
+      return;
+    }
 
     if (cartIds.includes(service.id)) {
       setNotice(service.name + " is already in your cart.");
@@ -1197,6 +1203,7 @@ export default function CustomerPortal() {
             api={api}
             loadBookings={loadBookings}
             setError={setError}
+            recoverBookingPayment={recoverBookingPayment}
           />
         )}
       </main>

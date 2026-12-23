@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.http import Http404, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie, csrf_protect
@@ -13,7 +14,7 @@ from ..request_serializers import (
 )
 from ..models import Contractor
 from ..serializers import AdminServiceSerializer, BookingSerializer, CategorySerializer
-from ..services import admin_service, catalog_service
+from ..services import admin_service, catalog_service, complaint_service
 from ..contractor_categories import category_payload
 from ..exceptions import RecordNotFound, WorkflowError
 from .request_helpers import login_response, portal_session, IsMarketplaceAdmin, body, service_error_response
@@ -69,6 +70,11 @@ def admin_bookings(request):
             "customer_name": str(booking.customer),
             "customer_email": booking.customer.email,
             "contractor_id": booking.contractor_id,
+            "contractor_route_ready": bool(booking.contractor_id and booking.contractor.razorpay_admin_approved and booking.contractor.razorpay_account_id and booking.contractor.razorpay_account_status == "ACTIVATED"),
+            "contractor_route_status": booking.contractor.razorpay_account_status if booking.contractor_id else "NOT_LINKED",
+            "contractor_route_admin_approved": booking.contractor.razorpay_admin_approved if booking.contractor_id else False,
+            "payout_provider": settings.PAYOUT_PROVIDER,
+            "mock_mode": settings.PAYOUT_PROVIDER == "mock",
             "contractor_name": str(booking.contractor) if booking.contractor_id else None,
             "category_id": booking.service.category_id,
         }
@@ -84,6 +90,43 @@ def admin_booking_status(request, pk):
     except (RecordNotFound, WorkflowError) as error:
         return service_error_response(error)
     return Response(BookingSerializer(booking).data)
+
+
+@api_view(["GET"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_complaints(request):
+    result = []
+    for complaint in complaint_service.complaints():
+        booking = complaint.booking
+        result.append({
+            "id": complaint.pk,
+            "booking_id": booking.pk,
+            "booking_reference": booking.booking_reference,
+            "service_name": booking.service.name,
+            "customer_name": str(booking.customer),
+            "customer_email": booking.customer.user.email,
+            "contractor_name": str(booking.contractor) if booking.contractor_id else "Unassigned",
+            "status": complaint.status,
+            "description": complaint.description,
+            "admin_note": complaint.admin_note,
+            # Keep the browser's current host so its portal JWT cookie is sent.
+            "photos": [f"/api/complaints/photos/{photo.pk}/" for photo in complaint.photos.all()],
+            "created_at": complaint.created_at.isoformat(),
+            "updated_at": complaint.updated_at.isoformat(),
+        })
+    return Response(result)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_complaint_action(request, pk):
+    try:
+        complaint = complaint_service.admin_request_correction(
+            pk, request.data.get("admin_note", "")
+        )
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+    return Response({"id": complaint.pk, "status": complaint.status, "admin_note": complaint.admin_note})
 
 
 @api_view(["GET"])
@@ -342,7 +385,7 @@ def admin_finance(request):
 
         gateway_order = (
             getattr(booking, "gateway_order", None)
-            if payment and payment.mode == "RAZORPAY_TEST"
+            if payment and payment.mode == "RAZORPAY" and payment.gateway_mode == "test"
             else None
         )
 
@@ -361,6 +404,10 @@ def admin_finance(request):
                 if booking.contractor_id
                 else None
             ),
+            "contractor_id": booking.contractor_id,
+            "contractor_route_ready": bool(booking.contractor_id and booking.contractor.razorpay_admin_approved and booking.contractor.razorpay_account_id and booking.contractor.razorpay_account_status == "ACTIVATED"),
+            "contractor_route_status": booking.contractor.razorpay_account_status if booking.contractor_id else "NOT_LINKED",
+            "contractor_route_admin_approved": booking.contractor.razorpay_admin_approved if booking.contractor_id else False,
 
             "booking_status": booking.status,
 
@@ -379,6 +426,8 @@ def admin_finance(request):
             "payment_mode": (
                 payment.mode if payment else None
             ),
+
+            "gateway_mode": payment.gateway_mode if payment else None,
 
             "payment_status": (
                 "RECORDED" if payment else "UNPAID"
@@ -408,6 +457,9 @@ def admin_finance(request):
             ),
 
             "settlement_status": (
+                settlement.transfer_status
+                if settlement and settlement.mode in ("RAZORPAY_ROUTE", "MOCK")
+                else
                 "DEMO_SETTLED"
                 if settlement and settlement.mode in (
                     "DEMO",
@@ -422,9 +474,83 @@ def admin_finance(request):
             ),
 
             "settled_at": (
-                settlement.created_at.isoformat()
+                (settlement.updated_at if settlement.mode in ("RAZORPAY_ROUTE", "MOCK") else settlement.created_at).isoformat()
                 if settlement else None
+            ),
+
+            "payout_reference": settlement.payout_reference if settlement else None,
+            "transfer_status": settlement.transfer_status if settlement else None,
+            "transfer_error": settlement.transfer_error if settlement else None,
+            "payout_batch_id": str(settlement.payout_batch_id) if settlement and settlement.payout_batch_id else None,
+            "payout_recorded_by": (
+                str(settlement.settled_by)
+                if settlement and settlement.settled_by_id else None
             ),
         })
 
     return Response(records)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_contractor_batch_payout(request, pk):
+    from ..services import payment_service
+    try:
+        result = payment_service.transfer_contractor_pending(pk, request.user)
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+    return Response(result, status=202)
+
+
+@api_view(["GET"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_route_onboarding(request):
+    from django.db.models import Q
+    rows = Contractor.objects.select_related("user").filter(
+        Q(razorpay_account_id__gt="") | Q(profile_review_status="PENDING")
+    ).order_by("razorpay_admin_approved", "user__first_name")
+    return Response([{
+        "contractor_id": row.pk,
+        "name": row.user.first_name or row.user.username,
+        "email": row.user.email,
+        "phone": row.phone,
+        "bank_last4": row.payout_bank_last4,
+        "bank_ifsc": row.payout_bank_ifsc,
+        "has_linked_account": bool(row.razorpay_account_id),
+        "route_status": row.razorpay_account_status,
+        "admin_approved": row.razorpay_admin_approved,
+        "profile_status": row.profile_review_status,
+        "pending_name": row.pending_profile_name,
+        "pending_phone": row.pending_profile_phone,
+          "payout_provider": settings.PAYOUT_PROVIDER,
+          "mock_mode": settings.PAYOUT_PROVIDER == "mock",
+    } for row in rows])
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_review_route_onboarding(request, pk):
+    action = request.data.get("action")
+    if action not in ("approve", "reject", "approve_profile", "reject_profile"):
+        return Response({"detail": "Choose a valid profile or bank setup review action."}, status=400)
+    with transaction.atomic():
+        contractor = Contractor.objects.select_for_update().select_related("user").filter(pk=pk).first()
+        if contractor is None:
+            raise Http404
+        if action in ("approve_profile", "reject_profile"):
+            if action == "approve_profile":
+                if contractor.pending_profile_name:
+                    contractor.user.first_name = contractor.pending_profile_name
+                    contractor.user.save(update_fields=["first_name"])
+                if contractor.pending_profile_phone:
+                    contractor.phone = contractor.pending_profile_phone
+                contractor.profile_review_status = "APPROVED"
+            else:
+                contractor.profile_review_status = "REJECTED"
+            contractor.pending_profile_name = ""
+            contractor.pending_profile_phone = ""
+            contractor.save(update_fields=["phone", "profile_review_status", "pending_profile_name", "pending_profile_phone"])
+        else:
+            contractor.razorpay_admin_approved = action == "approve"
+            contractor.save(update_fields=["razorpay_admin_approved"])
+    return Response({"contractor_id": contractor.pk, "admin_approved": contractor.razorpay_admin_approved, "profile_status": contractor.profile_review_status, "route_status": contractor.razorpay_account_status})

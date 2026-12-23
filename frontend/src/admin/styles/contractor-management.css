@@ -231,3 +231,16 @@
     .cm-col-profile { width: 9%; }
     .cm-applicant-info { grid-template-columns:1fr; }
 }
+.admin-portal .cm-approval-queue{margin:0 0 18px;padding:18px}
+.admin-portal .cm-approval-head{display:flex;justify-content:space-between;gap:12px;align-items:start;margin-bottom:12px}
+.admin-portal .cm-approval-head h2{margin:0 0 5px;font-size:18px}
+.admin-portal .cm-approval-head p,.admin-portal .cm-approval-row small{margin:0;color:#697a70;font-size:12px;display:block}
+.admin-portal .cm-approval-head>span{border-radius:999px;padding:6px 10px;background:#fff4db;color:#775500;font-weight:700;font-size:12px}
+.admin-portal .cm-approval-row{display:grid;grid-template-columns:1fr 1.2fr 1.2fr;gap:15px;padding:14px 0;border-top:1px solid #e8eee9;align-items:start}
+.admin-portal .cm-approval-row>div{display:grid;gap:5px;min-width:0}
+.admin-portal .cm-approval-actions{display:flex!important;flex-direction:row;gap:7px;margin-top:4px}
+.admin-portal .cm-approval-actions button{border:1px solid #cfddd3;border-radius:7px;background:#fff;padding:7px 9px;color:#315944;cursor:pointer}
+.admin-portal .cm-approval-actions .cm-approve{background:#236a50;color:white}
+.admin-portal .cm-approval-actions .cm-reject{color:#9d3d3d}
+.admin-portal .cm-approval-empty{padding:12px 0 0}
+@media(max-width:760px){.admin-portal .cm-approval-row{grid-template-columns:1fr}.admin-portal .cm-approval-head{flex-direction:column}}

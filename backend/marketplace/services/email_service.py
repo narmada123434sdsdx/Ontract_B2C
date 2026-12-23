@@ -138,6 +138,35 @@ def notify_assigned_contractor(booking, contractor):
     _send_booking_email(booking.pk, subject, message, contractor.user.email)
 
 
+def notify_contractor_correction(complaint):
+    booking = complaint.booking
+    if not booking.contractor_id:
+        return
+    subject = f"Ontract | Correction requested for booking {booking.booking_reference}"
+    message = (
+        f"Hello {booking.contractor},\n\n"
+        f"The customer reported an issue with booking {booking.booking_reference}. "
+        "Please review the customer's complaint and the admin's instructions, "
+        "complete the correction, then mark it complete in your contractor portal.\n\n"
+        f"Customer issue: {complaint.description}\n"
+        f"Admin instructions: {complaint.admin_note}\n\n"
+        "Regards,\nOntract Team"
+    )
+    _send_booking_email(booking.pk, subject, message, booking.contractor.user.email)
+
+
+def notify_customer_correction_submitted(booking):
+    recipient = booking.customer.user.email or booking.customer.email
+    subject = f"Ontract | Corrected work is ready for booking {booking.booking_reference}"
+    message = (
+        f"Hello {booking.customer},\n\n"
+        f"The contractor marked the correction for booking {booking.booking_reference} complete. "
+        "Please review the work in My bookings. Accept it to continue to payment, or report that the issue remains.\n\n"
+        "Regards,\nOntract Team"
+    )
+    _send_booking_email(booking.pk, subject, message, recipient)
+
+
 def _send_booking_email(booking_id, subject, message, recipient):
 
     def deliver():

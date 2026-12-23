@@ -145,10 +145,39 @@ class RazorpayPaymentTests(TransactionTestCase):
                 "status": "created",
             }
 
-        with patch(
-            "marketplace.services.razorpay_service.create_order",
-            side_effect=gateway_response,
-        ) as gateway:
+        def gateway_order_response(gateway_order_id):
+
+            order = PaymentOrder.objects.get(
+                gateway_order_id=gateway_order_id
+            )
+
+            return {
+                "id": order.gateway_order_id,
+                "amount": order.amount_minor,
+                "currency": order.currency,
+                "receipt": order.receipt,
+                "status": "created",
+                "amount_paid": 0,
+                "amount_due": order.amount_minor,
+                "attempts": 0,
+            }
+
+        with (
+            patch(
+                "marketplace.services.razorpay_service.create_order",
+                side_effect=gateway_response,
+            ) as gateway,
+
+            patch(
+                "marketplace.services.razorpay_service.fetch_order",
+                side_effect=gateway_order_response,
+            ),
+
+            patch(
+                "marketplace.services.razorpay_service.fetch_order_payments",
+                return_value=[],
+            ),
+        ):
 
             result = payment_service.create_payment_order(
                 pk=self.booking.pk,
@@ -157,6 +186,8 @@ class RazorpayPaymentTests(TransactionTestCase):
             )
 
         return result, gateway
+
+
 
     def captured_payment(self, **overrides):
 

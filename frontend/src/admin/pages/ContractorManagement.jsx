@@ -123,6 +123,7 @@ function Profile({detail}) {
 export default function ContractorManagement() {
     const [rows,setRows] = useState([]);
     const [applications,setApplications] = useState([]);
+    const [payoutReviews,setPayoutReviews] = useState([]);
     const [fresh,setFresh] = useState(false);
     const [categories,setCategories] = useState([]);
     const [search,setSearch] = useState(initialSearch);
@@ -148,8 +149,8 @@ export default function ContractorManagement() {
         setFresh(false);
         setError("");
         try {
-            const [result,cats,applicants] = await Promise.all([
-                api(endpoint), api("admin/categories/"), api(applicationsEndpoint)
+            const [result,cats,applicants,reviews] = await Promise.all([
+                api(endpoint), api("admin/categories/"), api(applicationsEndpoint), api("admin/route-onboarding/")
             ]);
             if (!Array.isArray(result.contractors) || !Array.isArray(cats) || !Array.isArray(applicants)) {
                 throw new Error("Unexpected contractor directory response.");
@@ -157,6 +158,7 @@ export default function ContractorManagement() {
             if (version !== requestVersion.current) return;
             setRows(result.contractors);
             setApplications(applicants);
+            setPayoutReviews(reviews);
             setCategories(cats);
             setFresh(true);
         } catch(e) {
@@ -172,6 +174,18 @@ export default function ContractorManagement() {
     },[]);
 
     function filterStatus(value) {setStatus(value);setPage(1);}
+
+    async function reviewSetup(contractorId, action) {
+        const label = action.endsWith("profile") ? "profile changes" : "bank payout setup";
+        if (!window.confirm((action.startsWith("approve")?"Approve ":"Reject ")+label+"?")) return;
+        setBusy(true);setError("");setSuccess("");
+        try {
+            await api(`admin/route-onboarding/${contractorId}/review/`, {action});
+            setSuccess(action.startsWith("approve") ? "Approval saved." : "Review rejection saved.");
+            await load();
+        } catch(e) {setError(message(e));}
+        finally {setBusy(false);}
+    }
     function changeSearch(field,value) {
         setSearch(prev=>({...prev,[field]:value}));
         setPage(1);
@@ -326,6 +340,18 @@ export default function ContractorManagement() {
         </header>
         {error&&<div className="ad-error cm-alert" role="alert">{error}</div>}
         {success&&<div className="ad-success cm-alert" role="status">{success}</div>}
+        <section className="ad-panel cm-approval-queue">
+            <div className="cm-approval-head"><div><h2>Profile &amp; payout approvals</h2><p>Profile edits pause work actions until reviewed. Bank setup approval controls payouts only.</p></div><span>{payoutReviews.filter(row=>row.profile_status==="PENDING" || (row.has_linked_account && !row.admin_approved)).length} awaiting review</span></div>
+            {payoutReviews.some(row=>row.mock_mode) && <div className="ad-notice"><b>Mock, no real money</b><p>Approvals and payouts in this development environment are simulated. No bank transfer is made.</p></div>}
+            {payoutReviews.filter(row=>row.profile_status==="PENDING" || (row.has_linked_account && !row.admin_approved)).map(row=>(
+                <article className="cm-approval-row" key={row.contractor_id}>
+                    <div><strong>{row.name}</strong><small>{row.email} · {row.phone}</small></div>
+                    {row.profile_status==="PENDING" ? <div><b>Profile update</b><small>Proposed: {row.pending_name} · {row.pending_phone}</small><div className="cm-approval-actions"><button className="cm-approve" disabled={busy} onClick={()=>reviewSetup(row.contractor_id,"approve_profile")}>Approve profile</button><button className="cm-reject" disabled={busy} onClick={()=>reviewSetup(row.contractor_id,"reject_profile")}>Reject</button></div></div> : <div><b>Profile approved</b></div>}
+                    {row.has_linked_account ? <div><b>{row.mock_mode ? "Mock account" : "Bank"} •••• {row.bank_last4 || "—"}</b><small>{row.bank_ifsc} · {row.mock_mode ? "Mock linked account" : `Razorpay ${row.route_status.replaceAll("_"," ")}`}</small>{row.admin_approved ? <small className="cm-muted">Payout setup approved</small> : <div className="cm-approval-actions"><button className="cm-approve" disabled={busy} onClick={()=>reviewSetup(row.contractor_id,"approve")}>Approve payout setup</button><button className="cm-reject" disabled={busy} onClick={()=>reviewSetup(row.contractor_id,"reject")}>Reject</button></div>}</div> : <div><b>Bank setup not submitted</b><small>Contractor can keep working. Payouts are unavailable until setup is approved.</small></div>}
+                </article>
+            ))}
+            {!payoutReviews.some(row=>row.profile_status==="PENDING" || (row.has_linked_account && !row.admin_approved)) && <p className="cm-muted cm-approval-empty">No profile or payout setup approvals are waiting.</p>}
+        </section>
         <div className="ad-panel cm-directory">
             <div className="cm-directory-heading">
                 <h2>Individual management</h2>
