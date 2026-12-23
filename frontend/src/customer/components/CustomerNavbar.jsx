@@ -27,6 +27,7 @@ export default function CustomerNavbar({
 }) {
   const [savingAddress, setSavingAddress] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [addressSession, setAddressSession] = useState(0);
 
   const navigationDisabled = busy || signingOut || savingAddress;
 
@@ -94,6 +95,7 @@ export default function CustomerNavbar({
       await api("logout/", {});
 
       // Clear customer session state.
+      setAddressSession((value) => value + 1);
       setUser(null);
       setBookings([]);
       setSelected(null);
@@ -138,7 +140,7 @@ export default function CustomerNavbar({
 
         <div className="oc-navbar-location">
           <LocationSelector
-            key={user?.id ?? "guest"}
+            key={addressSession}
             location={user?.saved_address || ""}
             disabled={navigationDisabled}
             onSignIn={user ? null : openLogin}

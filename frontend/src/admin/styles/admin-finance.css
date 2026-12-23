@@ -270,3 +270,13 @@
     grid-template-columns: 1fr 1.5fr;
   }
 }
+.admin-portal .fin-onboarding-panel{margin:16px 0 22px;padding:18px;border:1px solid #dfe8e1;border-radius:14px;background:#fff;display:grid;gap:12px}
+.admin-portal .fin-onboarding-panel h2{margin:0 0 5px;font-size:17px}
+.admin-portal .fin-onboarding-panel p{margin:0;color:#66766d;font-size:13px}
+.admin-portal .fin-onboarding-row{display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:14px;align-items:center;padding:13px;border:1px solid #e8eee9;border-radius:10px}
+.admin-portal .fin-onboarding-row small{display:block;margin-top:4px;color:#66766d;font-size:12px}
+.admin-portal .fin-onboarding-actions{display:flex;gap:8px;align-items:center}
+.admin-portal .fin-onboarding-actions button{padding:8px 12px;border:1px solid #cfded3;border-radius:8px;background:#f4faf5;color:#245442;cursor:pointer}
+.admin-portal .fin-onboarding-actions button:first-child{background:#236a50;color:white}
+.admin-portal .fin-onboarding-empty{padding:10px 0}
+@media(max-width:760px){.admin-portal .fin-onboarding-row{grid-template-columns:1fr 1fr}.admin-portal .fin-onboarding-actions{grid-column:1/-1}}

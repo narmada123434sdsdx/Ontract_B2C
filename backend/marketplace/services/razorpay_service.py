@@ -193,6 +193,115 @@ def create_order(
     return response
 
 
+def create_payment_transfer(*, payment_id, account_id, amount_minor, reference):
+    """Create a Route transfer from a captured customer payment."""
+    if not payment_id.startswith("pay_") or not account_id.startswith("acc_"):
+        raise PaymentVerificationError("Invalid Razorpay payment or linked account identifier.")
+    if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
+        raise PaymentVerificationError("Invalid contractor transfer amount.")
+    payload = {
+        "transfers": [{
+            "account": account_id,
+            "amount": amount_minor,
+            "currency": settings.PAYMENT_CURRENCY,
+            "notes": {"ontract_reference": str(reference)[:80]},
+        }],
+    }
+    response = _execute(
+        "create_route_transfer",
+        lambda client: client.payment.transfer(payment_id, payload),
+    )
+    transfers = response.get("items") or response.get("transfers") or []
+    if not transfers and isinstance(response.get("id"), str):
+        transfers = [response]
+    if not transfers or not isinstance(transfers[0], dict):
+        raise PaymentGatewayError("Razorpay did not return a transfer record.")
+    transfer = transfers[0]
+    transfer_id = transfer.get("id")
+    if not isinstance(transfer_id, str) or not transfer_id.startswith("trf_"):
+        raise PaymentGatewayError("Razorpay returned an invalid transfer reference.")
+    return transfer
+
+
+def create_route_linked_account(*, contractor, beneficiary_name, account_number, ifsc, idempotency_key):
+    """Submit bank settlement details directly to Razorpay Route; do not persist them locally."""
+    if settings.PAYOUT_PROVIDER == "mock":
+        return {
+            "id": f"mock_acc_{contractor.pk}_{str(idempotency_key).replace('-', '')[:8]}",
+            "status": "ACTIVATED",
+            "last4": account_number[-4:],
+            "ifsc": ifsc.upper(),
+        }
+    if not settings.RAZORPAY_ENABLED:
+        raise PaymentGatewayUnavailable("Razorpay Route is not configured.")
+    payload = {
+        "type": "route",
+        "tnc_accepted": True,
+        "reference_id": f"ontract-contractor-{contractor.pk}",
+        "legal_business_name": beneficiary_name,
+        "business_type": "individual",
+        "email": contractor.user.email,
+        "phone": contractor.phone,
+        "settlement_accounts": [{
+            "method": "bank_account",
+            "bank_account": {
+                "account_number": account_number,
+                "beneficiary_name": beneficiary_name,
+                "code_type": "ifsc",
+                "code": ifsc,
+                "currency": "INR",
+                "is_default": True,
+            },
+        }],
+    }
+    try:
+        response = requests.post(
+            "https://api.razorpay.com/v2/accounts",
+            auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET),
+            headers={"Idempotency-Key": str(idempotency_key), "Content-Type": "application/json"},
+            json=payload,
+            timeout=settings.RAZORPAY_TIMEOUT_SECONDS,
+        )
+        if response.status_code >= 400:
+            code = ""
+            reason = ""
+            try:
+                gateway_error = response.json().get("error", {})
+                code = str(gateway_error.get("code") or "")[:80]
+                reason = str(gateway_error.get("description") or gateway_error.get("reason") or "")[:240]
+                field = str(gateway_error.get("field") or "")[:80]
+                if field:
+                    reason = f"{reason} ({field})" if reason else f"Invalid field: {field}"
+            except (ValueError, AttributeError):
+                pass
+            if account_number:
+                reason = reason.replace(account_number, "[redacted]")
+            logger.warning("Route linked account request rejected status=%s code=%s contractor_id=%s", response.status_code, code or "unknown", contractor.pk)
+            if response.status_code == 403:
+                detail = "Razorpay denied linked-account onboarding. Route may not be enabled or approved for this merchant account. Contact Razorpay support to confirm Route access in Test Mode."
+            elif response.status_code == 401:
+                detail = "Razorpay rejected the API credentials. Confirm that the configured Test Mode key ID and secret belong to the same account."
+            else:
+                detail = f"Razorpay rejected the linked account: {reason}" if reason else "Razorpay rejected the linked account. Check Route setup and bank details."
+            raise PaymentGatewayError(detail[:320])
+        data = response.json()
+    except requests.exceptions.Timeout as error:
+        raise PaymentGatewayTimeout("Razorpay onboarding timed out; check Route before resubmitting.") from error
+    except requests.exceptions.RequestException as error:
+        raise PaymentGatewayUnavailable("Razorpay onboarding is temporarily unavailable.") from error
+    except ValueError as error:
+        raise PaymentGatewayError("Razorpay returned an invalid onboarding response.") from error
+    account_id = data.get("id")
+    product = data.get("product_config") or {}
+    accounts = (product.get("active_configuration") or {}).get("settlement_accounts") or []
+    bank = (accounts[0].get("bank_account") or {}) if accounts else {}
+    returned_account = str(bank.get("account_number") or "")
+    status = "ACTIVATED" if product.get("activation_status") == "activated" and accounts and accounts[0].get("verification_status") == "verified" else "VERIFICATION_PENDING"
+    if not isinstance(account_id, str) or not account_id.startswith("acc_"):
+        raise PaymentGatewayError("Razorpay did not return a valid linked account reference.")
+    return {"id": account_id, "status": status, "last4": returned_account[-4:] if returned_account else account_number[-4:], "ifsc": ifsc}
+
+
 # =========================================================
 # FETCH RAZORPAY ORDER
 # =========================================================

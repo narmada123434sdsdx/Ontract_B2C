@@ -301,24 +301,32 @@ function PaymentAction({
   busy,
   paymentState,
   payBooking,
-  loadBookings,
+  recoverBookingPayment,
 }) {
-  if (booking.status !== "SERVICE_COMPLETED") {
+  if (
+    booking.status !== "SERVICE_COMPLETED" ||
+    (booking.complaint && booking.complaint.status !== "CLOSED")
+  ) {
     return null;
   }
 
-  const current = paymentState?.bookingId === booking.id ? paymentState : null;
+  const current = paymentState?.[booking.id] || null;
 
   const status = current?.status || "idle";
 
   const pending = status === "pending";
 
-  const processing = ["creating", "checkout", "verifying"].includes(status);
+  const processing = ["creating", "checkout", "verifying", "checking"].includes(
+    status,
+  );
 
   const labels = {
     creating: "Preparing payment...",
     checkout: "Checkout open...",
     verifying: "Verifying payment...",
+    checking: "Checking payment status...",
+    retry_allowed: "Accept & Pay Now",
+    success: "Payment verified",
   };
 
   return (
@@ -328,7 +336,7 @@ function PaymentAction({
           type="button"
           className="outline"
           disabled={busy}
-          onClick={loadBookings}
+          onClick={() => recoverBookingPayment(booking)}
         >
           Check payment status
         </button>
@@ -336,7 +344,7 @@ function PaymentAction({
         <button
           type="button"
           className="primary payment-button"
-          disabled={busy || processing}
+          disabled={busy || processing || status === "success"}
           onClick={() => payBooking(booking)}
         >
           {labels[status] || "Accept & Pay Now"}
@@ -353,7 +361,7 @@ function PaymentAction({
         </div>
       )}
 
-      {!pending && !processing && (
+      {!pending && !processing && status !== "success" && (
         <small className="payment-security-label">
           Secure checkout powered by Razorpay
         </small>
@@ -372,6 +380,7 @@ export default function MyBookings({
   rupees,
   busy,
   payBooking,
+  recoverBookingPayment,
   paymentState,
   reviewBooking,
   api,
@@ -385,6 +394,10 @@ export default function MyBookings({
   const [downloadingId, setDownloadingId] = React.useState(null);
 
   const receiptLock = React.useRef(false);
+  const [complaintId, setComplaintId] = React.useState(null);
+  const [complaintText, setComplaintText] = React.useState("");
+  const [complaintPhotos, setComplaintPhotos] = React.useState([]);
+  const complaintPhotoInput = React.useRef(null);
 
   async function handleReceipt(booking) {
     if (receiptLock.current) return;
@@ -411,6 +424,34 @@ export default function MyBookings({
       await api(`bookings/${booking.id}/cancel/`, {});
 
       await loadBookings();
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+
+  async function submitComplaint(booking) {
+    if (busy || complaintText.trim().length < 1) return;
+    const data = new FormData();
+    data.append("description", complaintText.trim());
+    complaintPhotos.forEach((file) => data.append("photos", file));
+    try {
+      await api(`bookings/${booking.id}/complaint/`, data);
+      setComplaintId(null);
+      setComplaintText("");
+      setComplaintPhotos([]);
+      await loadBookings();
+      setError("");
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+
+  async function acceptCorrection(booking) {
+    if (busy) return;
+    try {
+      await api(`bookings/${booking.id}/accept-correction/`, {});
+      await loadBookings();
+      setError("");
     } catch (error) {
       setError(error.message);
     }
@@ -503,8 +544,71 @@ export default function MyBookings({
                 busy={busy}
                 paymentState={paymentState}
                 payBooking={payBooking}
-                loadBookings={loadBookings}
+                recoverBookingPayment={recoverBookingPayment}
               />
+
+              {booking.status === "SERVICE_COMPLETED" && !booking.complaint && (
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setComplaintId(booking.id);
+                    setError("");
+                  }}
+                >
+                  Report an issue
+                </button>
+              )}
+
+              {booking.complaint && (
+                <div className="booking-complaint">
+                  <strong>Work issue: {booking.complaint.status.replaceAll("_", " ").toLowerCase()}</strong>
+                  <p>{booking.complaint.description}</p>
+                  {booking.complaint.admin_note && <p><b>Correction requested:</b> {booking.complaint.admin_note}</p>}
+                  {booking.complaint.photos?.length > 0 && (
+                    <div className="complaint-photos">
+                      {booking.complaint.photos.map((photo, index) => <a key={photo} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Complaint photo ${index + 1}`} /></a>)}
+                    </div>
+                  )}
+                  {booking.complaint.status === "OPEN" && <small>Our admin team is reviewing this issue. Payment is paused.</small>}
+                  {booking.complaint.status === "SENT_TO_CONTRACTOR" && <small>The contractor has been asked to correct the work. Payment is paused.</small>}
+                  {booking.complaint.status === "CORRECTION_SUBMITTED" && (
+                    <>
+                      <small>The contractor says the correction is complete. Review it before paying.</small>
+                      <button type="button" className="primary" disabled={busy} onClick={() => acceptCorrection(booking)}>Accept corrected work</button>
+                      <button type="button" className="outline" disabled={busy} onClick={() => { setComplaintId(booking.id); setComplaintText(""); }}>Still not satisfied</button>
+                    </>
+                  )}
+                  {booking.complaint.status === "CLOSED" && <small>You accepted the corrected work. Payment is available above.</small>}
+                </div>
+              )}
+
+              {complaintId === booking.id && (
+                <div className="booking-complaint-form">
+                  <label>
+                    Describe what needs to be fixed
+                    <textarea maxLength={2000} value={complaintText} onChange={(event) => setComplaintText(event.target.value)} />
+                  </label>
+                  <label>
+                    Add photos (up to 5, JPEG/PNG/WebP, max 5 MB each)
+                    <input
+                      ref={complaintPhotoInput}
+                      className="complaint-photo-input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      onChange={(event) => setComplaintPhotos(Array.from(event.target.files || []).slice(0, 5))}
+                    />
+                    <button type="button" className="outline complaint-photo-picker" onClick={() => complaintPhotoInput.current?.click()}>
+                      Choose photos
+                    </button>
+                    <small>{complaintPhotos.length ? complaintPhotos.map((file) => file.name).join(", ") : "No photos selected"}</small>
+                  </label>
+                  <button type="button" className="primary" disabled={busy || !complaintText.trim()} onClick={() => submitComplaint(booking)}>Send to admin</button>
+                  <button type="button" className="outline" disabled={busy} onClick={() => setComplaintId(null)}>Cancel</button>
+                </div>
+              )}
 
               {["PAID", "COMPLETED"].includes(booking.status) && (
                 <>

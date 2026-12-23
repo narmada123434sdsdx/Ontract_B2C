@@ -122,6 +122,10 @@ Demo steps:
 
 Payment/settlement are local database simulations only, NOT real gateway transactions, bank transfers, or invoices. Set DEMO_PAYMENTS_ENABLED=false in backend/.env to disable them. Basic auto matching excludes contractors with another assigned/in-progress booking at the same start time; full travel, service-duration overlaps, capacity/schedule, taxes, refunds, KYC, payout verification and production security remain out of scope. Use the custom admin portal for operational status changes.
 
+### Razorpay test checkout and contractor payout simulation
+
+With `RAZORPAY_ENABLED=true` and `PAYMENT_MODE=test`, customer checkout records a Razorpay test payment. In Admin → Finance, an administrator can choose **Simulate payout** for an eligible customer-paid job. This records the contractor amount, platform commission, admin who cleared it, and a generated `TEST-PAYOUT-*` reference, then closes the booking. It does not transfer money. Contractors can see customer-paid earnings, pending payout totals, cleared totals, and each test payout reference in their portal. This simulation is available only while `PAYMENT_MODE=test`; production payouts require a separately enabled and configured payout integration.
+
 
 ## JWT sessions and deployment
 

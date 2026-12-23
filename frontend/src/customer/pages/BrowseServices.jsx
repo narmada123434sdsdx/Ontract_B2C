@@ -28,6 +28,11 @@ export default function BrowseServices({
   const isFiltered = category !== 0 || Boolean(search.trim());
 
   const selectedCategory = categories.find((item) => item.id === category);
+  const featuredServices = isFiltered
+    ? []
+    : services
+        .filter((service) => service.is_featured)
+        .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0) || a.id - b.id);
 
   // =======================================================
   // CATALOG NAVIGATION
@@ -102,6 +107,36 @@ export default function BrowseServices({
         banners={banners}
         onBannerClick={handleBannerClick}
       />
+
+      {featuredServices.length > 0 && (
+        <section className="oc-homepage-section oc-featured-services" aria-labelledby="oc-featured-heading">
+          <div className="oc-section-heading">
+            <div>
+              <span className="oc-eyebrow">HANDPICKED FOR YOU</span>
+              <h2 id="oc-featured-heading">Featured services</h2>
+            </div>
+            <span className="oc-section-count">{featuredServices.length} featured</span>
+          </div>
+          <div className="oc-services-grid">
+            {featuredServices.map((service) => {
+              const isInCart = cartIds.includes(service.id);
+              return (
+                <div key={service.id} className="oc-service-item">
+                  <ServiceCard service={service} rupees={rupees} />
+                  <button
+                    type="button"
+                    className="primary oc-add-to-cart"
+                    disabled={loading || isInCart}
+                    onClick={() => handleAddToCart(service)}
+                  >
+                    {isInCart ? "Added to cart" : "Add to cart"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* DYNAMIC PROMOTIONAL BANNERS */}
 

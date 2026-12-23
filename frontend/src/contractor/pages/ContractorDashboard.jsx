@@ -7,19 +7,7 @@ const metrics = [
   ["Completed", "COMPLETED"],
 ];
 
-const paymentLabels = {
-  PAID: "Payment received",
-  TEST_PAID: "Test payment received",
-  DEMO_PAID: "Demo payment received",
-  PAYMENT_REVIEW_REQUIRED: "Payment under review",
-  UNPAID: "Awaiting payment",
-};
-
-function money(amount) {
-  return "₹" + Number(amount).toLocaleString("en-IN");
-}
-
-function CompletedDetails({ job, reference, settlement }) {
+function CompletedDetails({ job, reference }) {
   const dialog = useRef(null);
   const details = [
     ["Service", job.service_name],
@@ -28,11 +16,6 @@ function CompletedDetails({ job, reference, settlement }) {
     ["Address", job.address],
     ["Scheduled for", job.scheduled_date + " · " + job.scheduled_time.slice(0, 5)],
     ["Duration", job.duration_minutes && job.duration_minutes + " min"],
-    ["Service price", money(job.price)],
-    ["Commission", money(job.commission_amount)],
-    ["Your earnings", money(job.provider_amount)],
-    ["Payment", paymentLabels[job.payment_status]],
-    ["Settlement", settlement],
     ["Customer rating", job.rating ? job.rating + " / 5" : "Not rated"],
   ];
   return (
@@ -51,26 +34,45 @@ function CompletedDetails({ job, reference, settlement }) {
   );
 }
 
-function JobAction({ job, busy, action, reference, settlement }) {
+function JobAction({ job, busy, action, reference, canWork }) {
   switch (job.status) {
     case "ASSIGNED":
       return (
         <div className="job-buttons">
-          <button className="ad-primary" disabled={busy} onClick={() => action(job.id, "accept")}>Accept</button>
-          <button disabled={busy} onClick={() => action(job.id, "reject")}>Reject</button>
+          <button className="ad-primary" disabled={busy || !canWork} onClick={() => action(job.id, "accept")}>Accept</button>
+          <button disabled={busy || !canWork} onClick={() => action(job.id, "reject")}>Reject</button>
         </div>
       );
     case "IN_PROGRESS":
-      return <button className="ad-primary" disabled={busy} onClick={() => action(job.id, "complete")}>Mark completed</button>;
+      return <button className="ad-primary" disabled={busy || !canWork} onClick={() => action(job.id, "complete")}>Mark completed</button>;
     case "COMPLETED":
-      return <CompletedDetails job={job} reference={reference} settlement={settlement} />;
+      return <CompletedDetails job={job} reference={reference} />;
     case "SERVICE_COMPLETED":
     case "PAID":
       return (
-        <span className="job-payment">
-          {paymentLabels[job.payment_status] || (job.status === "PAID" ? "Payment received" : "Awaiting payment")}
-          {job.status === "PAID" && job.settlement_status === "PENDING" && <small>Settlement pending</small>}
-        </span>
+        <div className="job-payment">
+          {job.complaint?.status === "SENT_TO_CONTRACTOR" ? (
+            <>
+              <b>Correction requested</b>
+              <small>{job.complaint.admin_note}</small>
+              {job.complaint.photos?.length > 0 && (
+                <div className="contractor-complaint-photos">
+                  <b>Customer photos</b>
+                  <div>{job.complaint.photos.map((photo, index) => <a key={photo} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Customer complaint photo ${index + 1}`} /></a>)}</div>
+                </div>
+              )}
+              <button className="ad-primary" disabled={busy || !canWork} onClick={() => action(job.id, "correction_complete")}>Mark correction complete</button>
+            </>
+          ) : job.complaint?.status === "OPEN" ? (
+            <span>Customer complaint awaiting admin review</span>
+          ) : job.complaint?.status === "CORRECTION_SUBMITTED" ? (
+            <span>Correction submitted · waiting for customer review</span>
+          ) : (
+            <>
+              <span>{job.status === "PAID" ? "Customer accepted the work" : "Work submitted for customer review"}</span>
+            </>
+          )}
+        </div>
       );
     case "CANCELLED":
       return "Job cancelled";
@@ -83,7 +85,7 @@ function JobAction({ job, busy, action, reference, settlement }) {
   }
 }
 
-export default function ContractorDashboard({ load, busy, error, jobs, setFilter, filter, visible, action }) {
+export default function ContractorDashboard({ load, busy, error, jobs, canWork, finance, setFilter, filter, visible, action }) {
   return (
     <div className="ad-content">
       <div className="ad-heading">
@@ -95,6 +97,7 @@ export default function ContractorDashboard({ load, busy, error, jobs, setFilter
         <button onClick={load} disabled={busy}>Refresh</button>
       </div>
       {error && <p className="ad-error">{error}</p>}
+      {!canWork && <div className="ad-notice"><b>Your profile changes are waiting for admin approval.</b><p>Existing jobs and Finance history remain visible. Accepting assignments and updating work status resume after the profile review. Bank setup affects payouts only.</p></div>}
       <div className="ad-metrics">
         {metrics.map(([label, key]) => (
           <button className="ad-metric" key={key} onClick={() => setFilter(key)}>
@@ -110,12 +113,11 @@ export default function ContractorDashboard({ load, busy, error, jobs, setFilter
         <div className="ad-table-wrap">
           <table className="ad-table">
             <thead>
-              <tr>{["Reference", "Service / specifications", "Customer", "Schedule", "Provider earnings", "Status", "Action"].map(title => <th key={title}>{title}</th>)}</tr>
+              <tr>{["Reference", "Service / specifications", "Customer", "Schedule", "Status", "Action"].map(title => <th key={title}>{title}</th>)}</tr>
             </thead>
             <tbody>
               {visible.map(job => {
                 const reference = job.booking_reference || "ON-" + String(job.id).padStart(5, "0");
-                const settlement = job.settlement_status === "DEMO_SETTLED" ? "Demo settled" : "Not settled";
                 return (
                   <tr key={job.id}>
                     <td>
@@ -125,10 +127,9 @@ export default function ContractorDashboard({ load, busy, error, jobs, setFilter
                     <td>{job.service_name}<small>{job.specifications}</small></td>
                     <td><b>{job.customer_name}</b><small>{job.phone}</small><small>{job.address}</small></td>
                     <td>{job.scheduled_date}<small>{job.scheduled_time.slice(0, 5)}</small></td>
-                    <td>{money(job.provider_amount)}<small>{settlement}</small></td>
                     <td><span className={"ad-status " + job.status.toLowerCase()}>{job.status.replaceAll("_", " ")}</span></td>
                     <td className="job-action">
-                      <JobAction job={job} busy={busy} action={action} reference={reference} settlement={settlement} />
+                      <JobAction job={job} busy={busy} action={action} reference={reference} canWork={canWork} />
                     </td>
                   </tr>
                 );

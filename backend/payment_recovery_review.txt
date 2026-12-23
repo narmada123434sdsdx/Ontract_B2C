@@ -1,0 +1,5062 @@
+﻿
+========== marketplace/services/payment_service.py ==========
+
+import logging
+from decimal import Decimal
+from uuid import UUID
+
+from django.conf import settings
+from django.db import transaction
+
+from ..repositories import (
+    booking_repository,
+    payment_repository,
+)
+
+from ..models import (
+    Booking,
+    PaymentOrder,
+    PaymentAttempt,
+)
+
+from ..exceptions import (
+    RecordNotFound,
+    WorkflowError,
+    PaymentGatewayError,
+    PaymentGatewayUnavailable,
+    PaymentVerificationError,
+    PaymentConflictError,
+)
+
+from . import razorpay_service
+
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================
+# PAYMENT CONFIGURATION
+# =========================================================
+
+def _ensure_gateway_enabled():
+
+    if not settings.RAZORPAY_ENABLED:
+        raise PaymentGatewayUnavailable(
+            "Online payments are currently disabled."
+        )
+
+
+# =========================================================
+# AMOUNT CONVERSION
+# =========================================================
+
+def _amount_in_minor_units(amount):
+
+    if not isinstance(amount, Decimal):
+        raise PaymentVerificationError(
+            "Invalid booking amount."
+        )
+
+    if not amount.is_finite() or amount <= 0:
+        raise PaymentVerificationError(
+            "Payment amount must be positive."
+        )
+
+    minor_amount = amount * Decimal("100")
+
+    if minor_amount != minor_amount.to_integral_value():
+        raise PaymentVerificationError(
+            "Invalid payment amount precision."
+        )
+
+    return int(minor_amount)
+
+
+# =========================================================
+# PAYMENT ELIGIBILITY
+# =========================================================
+
+def _validate_payment_eligibility(booking):
+
+    if payment_repository.payment_for_booking(booking):
+        raise PaymentConflictError(
+            "Payment has already been completed."
+        )
+
+    if (
+        booking.status
+        != Booking.Status.SERVICE_COMPLETED
+        or not booking.contractor_id
+    ):
+        raise WorkflowError(
+            "Payment is available after the provider "
+            "completes the service."
+        )
+
+
+# =========================================================
+# IDEMPOTENCY KEY VALIDATION
+# =========================================================
+
+def _validate_idempotency_key(idempotency_key):
+
+    try:
+        return UUID(str(idempotency_key))
+
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise PaymentVerificationError(
+            "Invalid idempotency key."
+        ) from exc
+
+
+# =========================================================
+# EXISTING PAYMENT ORDER VALIDATION
+# =========================================================
+
+def _validate_existing_order(
+    order,
+    amount_minor,
+):
+
+    if (
+        order.gateway != "RAZORPAY"
+        or order.gateway_mode != settings.PAYMENT_MODE
+        or order.currency != settings.PAYMENT_CURRENCY
+        or order.amount_minor != amount_minor
+    ):
+        raise PaymentConflictError(
+            "Existing payment order does not match "
+            "the current payment configuration."
+        )
+
+    if order.status in (
+        PaymentOrder.Status.CREATING,
+        PaymentOrder.Status.UNKNOWN,
+    ):
+        raise PaymentConflictError(
+            "Payment order is being processed or "
+            "requires reconciliation. Please try later."
+        )
+
+    if order.status == PaymentOrder.Status.PAID:
+        raise PaymentConflictError(
+            "Payment has already been completed."
+        )
+
+    if order.status == PaymentOrder.Status.FAILED:
+        raise PaymentConflictError(
+            "This payment request has failed. "
+            "Use a new payment request."
+        )
+
+    if order.status not in (
+        PaymentOrder.Status.CREATED,
+        PaymentOrder.Status.ATTEMPTED,
+    ):
+        raise PaymentConflictError(
+            "Payment order is not available."
+        )
+
+    if not order.gateway_order_id:
+        raise PaymentConflictError(
+            "Payment order requires reconciliation."
+        )
+
+
+# =========================================================
+# CHECKOUT RESPONSE
+# =========================================================
+
+def _checkout_response(order):
+
+    return {
+        "payment_order_id": str(order.pk),
+        "gateway_order_id": order.gateway_order_id,
+        "booking_id": order.booking_id,
+        "amount": order.amount_minor,
+        "currency": order.currency,
+        "key_id": settings.RAZORPAY_KEY_ID,
+        "gateway_mode": order.gateway_mode,
+        "status": order.status,
+    }
+
+
+# =========================================================
+# CREATE PAYMENT ORDER
+# =========================================================
+
+def create_payment_order(
+    pk,
+    customer,
+    idempotency_key,
+):
+
+    _ensure_gateway_enabled()
+
+    idempotency_key = _validate_idempotency_key(
+        idempotency_key
+    )
+
+    # External network calls must not run inside
+    # a surrounding database transaction.
+    if transaction.get_connection().in_atomic_block:
+        raise RuntimeError(
+            "Payment order creation requires "
+            "an independent transaction boundary."
+        )
+
+    # -----------------------------------------------------
+    # PHASE 1: RESERVE ORDER IN POSTGRESQL
+    # -----------------------------------------------------
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_customer_booking(
+            pk,
+            customer,
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        _validate_payment_eligibility(booking)
+
+        amount_minor = _amount_in_minor_units(
+            booking.price
+        )
+
+        existing_order = (
+            payment_repository.order_by_idempotency_key(
+                booking.pk,
+                idempotency_key,
+            )
+        )
+
+        if existing_order is None:
+            existing_order = (
+                payment_repository.active_payment_order(
+                    booking.pk
+                )
+            )
+
+        if existing_order is not None:
+
+            _validate_existing_order(
+                existing_order,
+                amount_minor,
+            )
+
+            return _checkout_response(existing_order)
+
+        payment_order = (
+            payment_repository.reserve_payment_order(
+                booking=booking,
+                idempotency_key=idempotency_key,
+                amount_minor=amount_minor,
+                currency=settings.PAYMENT_CURRENCY,
+                gateway_mode=settings.PAYMENT_MODE,
+            )
+        )
+
+        order_id = payment_order.pk
+        receipt = payment_order.receipt
+        booking_reference = booking.booking_reference
+
+    # -----------------------------------------------------
+    # PHASE 2: CALL RAZORPAY OUTSIDE DATABASE TRANSACTION
+    # -----------------------------------------------------
+
+    try:
+        gateway_response = razorpay_service.create_order(
+            amount_minor=amount_minor,
+            receipt=receipt,
+            booking_reference=booking_reference,
+        )
+
+    except PaymentGatewayError as exc:
+
+        with transaction.atomic():
+
+            order = payment_repository.lock_payment_order(
+                order_id
+            )
+
+            if (
+                order is not None
+                and order.status
+                == PaymentOrder.Status.CREATING
+            ):
+                payment_repository.mark_order_unknown(
+                    order,
+                    type(exc).__name__,
+                )
+
+        logger.warning(
+            "Payment order requires reconciliation "
+            "booking_id=%s payment_order_id=%s",
+            pk,
+            order_id,
+        )
+
+        raise
+
+    # -----------------------------------------------------
+    # PHASE 3: PERSIST GATEWAY RESPONSE
+    # -----------------------------------------------------
+
+    with transaction.atomic():
+
+        order = payment_repository.lock_payment_order(
+            order_id
+        )
+
+        if order is None:
+            raise PaymentConflictError(
+                "Payment order requires reconciliation."
+            )
+
+        if order.status != PaymentOrder.Status.CREATING:
+            raise PaymentConflictError(
+                "Payment order state has changed."
+            )
+
+        payment_repository.mark_order_created(
+            order,
+            gateway_response["id"],
+        )
+
+    logger.info(
+        "Payment order created booking_id=%s "
+        "payment_order_id=%s",
+        pk,
+        order_id,
+    )
+
+    return _checkout_response(order)
+
+
+# =========================================================
+# GATEWAY PAYMENT VALIDATION
+# =========================================================
+
+def _validate_captured_payment(
+    gateway_payment,
+    payment_order,
+    gateway_payment_id,
+):
+
+    if gateway_payment.get("id") != gateway_payment_id:
+        raise PaymentVerificationError(
+            "Payment identifier mismatch."
+        )
+
+    if (
+        gateway_payment.get("order_id")
+        != payment_order.gateway_order_id
+    ):
+        raise PaymentVerificationError(
+            "Payment does not belong to this order."
+        )
+
+    amount = gateway_payment.get("amount")
+
+    if (
+        type(amount) is not int
+        or amount != payment_order.amount_minor
+    ):
+        raise PaymentVerificationError(
+            "Payment amount mismatch."
+        )
+
+    if (
+        gateway_payment.get("currency")
+        != payment_order.currency
+    ):
+        raise PaymentVerificationError(
+            "Payment currency mismatch."
+        )
+
+    if (
+        gateway_payment.get("status") != "captured"
+        or gateway_payment.get("captured") is not True
+    ):
+        raise PaymentConflictError(
+            "Payment has not been captured yet."
+        )
+
+    if gateway_payment.get("amount_refunded", 0) != 0:
+        raise PaymentConflictError(
+            "Refunded payment requires reconciliation."
+        )
+
+
+# =========================================================
+# VERIFY CUSTOMER PAYMENT
+# =========================================================
+
+def verify_customer_payment(
+    pk,
+    customer,
+    gateway_order_id,
+    gateway_payment_id,
+    signature,
+):
+
+    _ensure_gateway_enabled()
+
+    # -----------------------------------------------------
+    # PHASE 1: VALIDATE BOOKING AND STORED ORDER
+    # -----------------------------------------------------
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_customer_booking(
+            pk,
+            customer,
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        payment_order = (
+            payment_repository.payment_order_by_gateway_id(
+                gateway_order_id
+            )
+        )
+
+        if (
+            payment_order is None
+            or payment_order.booking_id != booking.pk
+        ):
+            raise PaymentVerificationError(
+                "Invalid payment order."
+            )
+
+        if (
+            payment_order.gateway != "RAZORPAY"
+            or payment_order.gateway_mode
+            != settings.PAYMENT_MODE
+        ):
+            raise PaymentConflictError(
+                "Payment gateway configuration mismatch."
+            )
+
+        stored_order_id = payment_order.gateway_order_id
+
+    # -----------------------------------------------------
+    # PHASE 2: VERIFY SIGNATURE
+    # -----------------------------------------------------
+
+    razorpay_service.verify_payment_signature(
+        gateway_order_id=stored_order_id,
+        gateway_payment_id=gateway_payment_id,
+        signature=signature,
+    )
+
+    # -----------------------------------------------------
+    # PHASE 3: FETCH ACTUAL PAYMENT FROM RAZORPAY
+    # -----------------------------------------------------
+
+    gateway_payment = razorpay_service.fetch_payment(
+        gateway_payment_id
+    )
+
+    _validate_captured_payment(
+        gateway_payment,
+        payment_order,
+        gateway_payment_id,
+    )
+
+    # -----------------------------------------------------
+    # PHASE 4: RECORD SUCCESSFUL PAYMENT
+    # -----------------------------------------------------
+
+    return _record_captured_payment(
+        booking_id=pk,
+        payment_order_id=payment_order.pk,
+        gateway_payment=gateway_payment,
+    )
+
+
+# =========================================================
+# RECORD CAPTURED PAYMENT
+# =========================================================
+
+def _record_captured_payment(
+    *,
+    booking_id,
+    payment_order_id,
+    gateway_payment,
+):
+
+    gateway_payment_id = gateway_payment.get("id")
+
+    with transaction.atomic():
+
+        # Always acquire booking lock before order lock.
+        booking = booking_repository.lock_booking(
+            booking_id
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        order = payment_repository.lock_payment_order(
+            payment_order_id
+        )
+
+        if (
+            order is None
+            or order.booking_id != booking.pk
+        ):
+            raise PaymentVerificationError(
+                "Invalid payment order."
+            )
+
+        if (
+            order.gateway != "RAZORPAY"
+            or order.gateway_mode != settings.PAYMENT_MODE
+        ):
+            raise PaymentConflictError(
+                "Payment gateway configuration mismatch."
+            )
+
+        _validate_captured_payment(
+            gateway_payment,
+            order,
+            gateway_payment_id,
+        )
+
+        existing_payment = (
+            payment_repository.payment_for_booking(
+                booking
+            )
+        )
+
+        # Idempotent verification response.
+        if existing_payment is not None:
+
+            existing_attempt = (
+                existing_payment.payment_attempt
+            )
+
+            if (
+                existing_payment.mode == "RAZORPAY"
+                and existing_attempt is not None
+                and existing_attempt.payment_order_id
+                == order.pk
+                and existing_attempt.gateway_payment_id
+                == gateway_payment_id
+            ):
+                return (
+                    payment_repository
+                    .booking_with_payment_data(
+                        booking.pk
+                    )
+                )
+
+            raise PaymentConflictError(
+                "A different payment already exists "
+                "for this booking."
+            )
+
+        _validate_payment_eligibility(booking)
+
+        if order.status not in (
+            PaymentOrder.Status.CREATED,
+            PaymentOrder.Status.ATTEMPTED,
+        ):
+            raise PaymentConflictError(
+                "Payment order requires reconciliation."
+            )
+
+        if (
+            _amount_in_minor_units(booking.price)
+            != order.amount_minor
+        ):
+            raise PaymentConflictError(
+                "Booking amount has changed."
+            )
+
+        method = gateway_payment.get("method") or ""
+
+        if not isinstance(method, str):
+            raise PaymentVerificationError(
+                "Invalid payment method."
+            )
+
+        method = method[:30]
+
+        # Do not confuse payment creation time with
+        # the actual capture timestamp.
+        captured_at = None
+
+        attempt = (
+            payment_repository
+            .payment_attempt_by_gateway_id(
+                gateway_payment_id
+            )
+        )
+
+        if attempt is None:
+
+            attempt = (
+                payment_repository.create_captured_attempt(
+                    payment_order=order,
+                    gateway_payment_id=gateway_payment_id,
+                    amount_minor=order.amount_minor,
+                    currency=order.currency,
+                    method=method,
+                    captured_at=captured_at,
+                )
+            )
+
+        else:
+
+            if (
+                attempt.payment_order_id != order.pk
+                or attempt.amount_minor != order.amount_minor
+                or attempt.currency != order.currency
+                or attempt.status
+                == PaymentAttempt.Status.REFUNDED
+            ):
+                raise PaymentConflictError(
+                    "Payment attempt requires reconciliation."
+                )
+
+            payment_repository.mark_attempt_captured(
+                attempt,
+                method=method,
+                captured_at=attempt.captured_at,
+            )
+
+        payment = payment_repository.create_gateway_payment(
+            booking=booking,
+            payment_attempt=attempt,
+            gateway_mode=order.gateway_mode,
+            currency=order.currency,
+            captured_at=attempt.captured_at,
+        )
+
+        payment_repository.mark_order_paid(order)
+
+        booking.status = Booking.Status.PAID
+
+        booking_repository.save_booking(
+            booking,
+            ["status"],
+        )
+
+        payment_repository.create_payment_captured_event(
+            booking=booking,
+            payment=payment,
+            payment_order=order,
+            payment_attempt=attempt,
+        )
+
+    logger.info(
+        "Payment recorded successfully booking_id=%s",
+        booking_id,
+    )
+
+    return payment_repository.booking_with_payment_data(
+        booking_id
+    )
+
+
+# =========================================================
+# EXISTING DEMO PAYMENT
+# =========================================================
+
+def record_demo_payment(pk, customer):
+
+    if (
+        not settings.DEMO_PAYMENTS_ENABLED
+        or settings.RAZORPAY_ENABLED
+    ):
+        raise WorkflowError(
+            "Demo payments are disabled.",
+            status_code=403,
+        )
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_customer_booking(
+            pk,
+            customer,
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        existing_payment = (
+            payment_repository.payment_for_booking(
+                booking
+            )
+        )
+
+        if existing_payment is not None:
+
+            if existing_payment.mode != "DEMO":
+                raise PaymentConflictError(
+                    "A gateway payment already exists."
+                )
+
+            return booking
+
+        if payment_repository.active_payment_order(
+            booking.pk
+        ):
+            raise PaymentConflictError(
+                "An active gateway payment order exists."
+            )
+
+        _validate_payment_eligibility(booking)
+
+        payment_repository.create_payment(booking)
+
+        booking.status = Booking.Status.PAID
+
+        booking_repository.save_booking(
+            booking,
+            ["status"],
+        )
+
+    return payment_repository.booking_with_payment_data(pk)
+
+
+# =========================================================
+# EXISTING DEMO SETTLEMENT
+# =========================================================
+# =========================================================
+# EXISTING DEMO SETTLEMENT
+# =========================================================
+
+def record_demo_settlement(pk):
+
+    if not settings.DEMO_PAYMENTS_ENABLED:
+        raise WorkflowError(
+            "Demo settlements are disabled.",
+            status_code=403,
+        )
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_booking(pk)
+
+        if booking is None:
+            raise RecordNotFound
+
+        payment = payment_repository.payment_for_booking(
+            booking
+        )
+
+        # Customer payment is required before settlement.
+        if payment is None:
+            raise WorkflowError(
+                "A recorded customer payment is "
+                "required before settlement."
+            )
+
+        # Gateway payments must not use demo settlement.
+        if payment.mode != "DEMO":
+            raise PaymentConflictError(
+                "Demo settlement is only available "
+                "for demo payments."
+            )
+
+        # Prevent duplicate settlement.
+        if payment_repository.settlement_for_booking(
+            booking
+        ):
+            return booking
+
+        # Validate settlement eligibility.
+        if (
+            booking.status != Booking.Status.PAID
+            or not booking.contractor_id
+            or payment.amount != booking.price
+        ):
+            raise WorkflowError(
+                "A recorded customer payment is "
+                "required before settlement."
+            )
+
+        # Customer review is required before closure.
+        if not payment_repository.review_for_booking(
+            booking
+        ):
+            raise WorkflowError(
+                "Customer rating is required before closure."
+            )
+
+        payment_repository.create_settlement(booking)
+
+        booking.status = Booking.Status.COMPLETED
+
+        booking_repository.save_booking(
+            booking,
+            ["status"],
+        )
+
+    return payment_repository.booking_with_payment_data(pk)
+# =========================================================
+# EXISTING CUSTOMER REVIEW
+# =========================================================
+
+def submit_review(pk, customer, validated_data):
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_customer_booking(
+            pk,
+            customer,
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        if (
+            booking.status not in (
+                Booking.Status.PAID,
+                Booking.Status.COMPLETED,
+            )
+            or not payment_repository.payment_for_booking(
+                booking
+            )
+        ):
+            raise WorkflowError(
+                "Reviews are available after payment."
+            )
+
+        if payment_repository.review_for_booking(booking):
+            raise WorkflowError(
+                "Review already submitted.",
+                status_code=409,
+            )
+
+        payment_repository.create_review(
+            booking,
+            validated_data,
+        )
+
+    return payment_repository.booking_with_payment_data(pk)
+
+========== marketplace/services/payment_reconciliation_service.py ==========
+
+import logging
+
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from ..exceptions import (
+    RecordNotFound,
+    PaymentConflictError,
+    PaymentVerificationError,
+    PaymentGatewayUnavailable,
+)
+
+from ..models import (
+    PaymentOrder,
+)
+
+from ..repositories import (
+    booking_repository,
+    payment_repository,
+)
+
+from . import (
+    razorpay_service,
+    payment_service,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================
+# RECONCILIATION CONFIGURATION
+# =========================================================
+
+ORDER_PAGE_SIZE = 100
+
+MAX_ORDER_PAGES = 20
+
+STALE_ORDER_MINUTES = 5
+
+ORDER_SEARCH_BEFORE_MINUTES = 5
+
+ORDER_SEARCH_AFTER_MINUTES = 60
+
+
+# =========================================================
+# GATEWAY AVAILABILITY
+# =========================================================
+
+def _ensure_gateway_enabled():
+
+    if not settings.RAZORPAY_ENABLED:
+
+        raise PaymentGatewayUnavailable(
+            "Payment reconciliation is disabled."
+        )
+
+
+# =========================================================
+# VALIDATE GATEWAY ORDER
+# =========================================================
+
+def _validate_gateway_order(
+    *,
+    local_order,
+    gateway_order,
+):
+
+    gateway_order_id = gateway_order.get("id")
+
+    if (
+        not isinstance(gateway_order_id, str)
+        or not gateway_order_id.startswith("order_")
+        or len(gateway_order_id) > 100
+        or not gateway_order_id[6:].isalnum()
+    ):
+
+        raise PaymentVerificationError(
+            "Invalid recovered gateway order."
+        )
+
+    if (
+        local_order.gateway_order_id
+        and local_order.gateway_order_id != gateway_order_id
+    ):
+
+        raise PaymentVerificationError(
+            "Gateway order identifier mismatch."
+        )
+
+    if gateway_order.get("receipt") != local_order.receipt:
+
+        raise PaymentVerificationError(
+            "Gateway order receipt mismatch."
+        )
+
+    amount = gateway_order.get("amount")
+
+    if (
+        type(amount) is not int
+        or amount != local_order.amount_minor
+    ):
+
+        raise PaymentVerificationError(
+            "Gateway order amount mismatch."
+        )
+
+    if gateway_order.get("currency") != local_order.currency:
+
+        raise PaymentVerificationError(
+            "Gateway order currency mismatch."
+        )
+
+    return gateway_order_id
+
+
+# =========================================================
+# FIND GATEWAY ORDER USING UNIQUE LOCAL RECEIPT
+# =========================================================
+
+def _find_gateway_order(local_order):
+
+    search_from = (
+        local_order.created_at
+        - timedelta(
+            minutes=ORDER_SEARCH_BEFORE_MINUTES
+        )
+    )
+
+    search_to = min(
+        timezone.now(),
+        local_order.created_at
+        + timedelta(
+            minutes=ORDER_SEARCH_AFTER_MINUTES
+        ),
+    )
+
+    from_timestamp = int(
+        search_from.timestamp()
+    )
+
+    to_timestamp = int(
+        search_to.timestamp()
+    )
+
+    matches = {}
+
+    for page in range(MAX_ORDER_PAGES):
+
+        items = razorpay_service.list_orders(
+            from_timestamp=from_timestamp,
+            to_timestamp=to_timestamp,
+            count=ORDER_PAGE_SIZE,
+            skip=page * ORDER_PAGE_SIZE,
+        )
+
+        for item in items:
+
+            if item.get("receipt") != local_order.receipt:
+                continue
+
+            gateway_order_id = _validate_gateway_order(
+                local_order=local_order,
+                gateway_order=item,
+            )
+
+            matches[gateway_order_id] = item
+
+            if len(matches) > 1:
+
+                raise PaymentConflictError(
+                    "Multiple gateway orders match the receipt."
+                )
+
+        if len(items) < ORDER_PAGE_SIZE:
+
+            if not matches:
+                return None
+
+            return next(
+                iter(matches.values())
+            )
+
+    raise PaymentConflictError(
+        "Gateway order search limit reached."
+    )
+
+
+# =========================================================
+# RECOVER MISSING GATEWAY ORDER IDENTIFIER
+# =========================================================
+
+def _attach_recovered_order(
+    *,
+    local_order,
+    gateway_order,
+):
+
+    gateway_order_id = _validate_gateway_order(
+        local_order=local_order,
+        gateway_order=gateway_order,
+    )
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_booking(
+            local_order.booking_id
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        current_order = payment_repository.lock_payment_order(
+            local_order.pk
+        )
+
+        if current_order is None:
+            raise RecordNotFound
+
+        if (
+            current_order.booking_id != booking.pk
+            or current_order.gateway != "RAZORPAY"
+            or current_order.gateway_mode != settings.PAYMENT_MODE
+        ):
+
+            raise PaymentConflictError(
+                "Payment order configuration changed."
+            )
+
+        _validate_gateway_order(
+            local_order=current_order,
+            gateway_order=gateway_order,
+        )
+
+        if current_order.status == PaymentOrder.Status.PAID:
+
+            return current_order
+
+        if current_order.gateway_order_id:
+
+            if (
+                current_order.gateway_order_id
+                != gateway_order_id
+            ):
+
+                raise PaymentConflictError(
+                    "A different gateway order is already recorded."
+                )
+
+            return current_order
+
+        if current_order.status not in (
+            PaymentOrder.Status.CREATING,
+            PaymentOrder.Status.UNKNOWN,
+        ):
+
+            raise PaymentConflictError(
+                "Payment order cannot be recovered."
+            )
+
+        existing_order = (
+            payment_repository.payment_order_by_gateway_id(
+                gateway_order_id
+            )
+        )
+
+        if (
+            existing_order is not None
+            and existing_order.pk != current_order.pk
+        ):
+
+            raise PaymentConflictError(
+                "Gateway order belongs to another payment order."
+            )
+
+        payment_repository.mark_order_created(
+            current_order,
+            gateway_order_id,
+        )
+
+    logger.info(
+        "Payment order recovered payment_order_id=%s",
+        local_order.pk,
+    )
+
+    return current_order
+
+
+# =========================================================
+# RECONCILE CAPTURED PAYMENT
+# =========================================================
+
+def _reconcile_order_payment(local_order):
+
+    gateway_payments = (
+        razorpay_service.fetch_order_payments(
+            local_order.gateway_order_id
+        )
+    )
+
+    captured_payments = {}
+
+    for payment in gateway_payments:
+
+        if payment.get("status") != "captured":
+            continue
+
+        if payment.get("captured") is not True:
+
+            raise PaymentVerificationError(
+                "Inconsistent gateway capture state."
+            )
+
+        gateway_payment_id = payment.get("id")
+
+        if (
+            not isinstance(gateway_payment_id, str)
+            or not gateway_payment_id.startswith("pay_")
+            or len(gateway_payment_id) > 100
+            or not gateway_payment_id[4:].isalnum()
+        ):
+
+            raise PaymentVerificationError(
+                "Invalid recovered payment identifier."
+            )
+
+        payment_service._validate_captured_payment(
+            payment,
+            local_order,
+            gateway_payment_id,
+        )
+
+        captured_payments[gateway_payment_id] = payment
+
+    if not captured_payments:
+
+        return {
+            "payment_order_id": str(local_order.pk),
+            "status": "awaiting_capture",
+        }
+
+    if len(captured_payments) > 1:
+
+        raise PaymentConflictError(
+            "Multiple captured payments require investigation."
+        )
+
+    gateway_payment_id = next(
+        iter(captured_payments)
+    )
+
+    # Fetch the latest payment state directly from Razorpay.
+    # Do not rely exclusively on the earlier collection response.
+
+    gateway_payment = razorpay_service.fetch_payment(
+        gateway_payment_id
+    )
+
+    payment_service._validate_captured_payment(
+        gateway_payment,
+        local_order,
+        gateway_payment_id,
+    )
+
+    booking = payment_service._record_captured_payment(
+        booking_id=local_order.booking_id,
+        payment_order_id=local_order.pk,
+        gateway_payment=gateway_payment,
+    )
+
+    logger.info(
+        "Payment reconciled payment_order_id=%s booking_id=%s",
+        local_order.pk,
+        booking.pk,
+    )
+
+    return {
+        "payment_order_id": str(local_order.pk),
+        "booking_id": booking.pk,
+        "status": "payment_recovered",
+    }
+
+
+# =========================================================
+# RECONCILE SINGLE PAYMENT ORDER
+# =========================================================
+
+def reconcile_payment_order(order_id):
+
+    _ensure_gateway_enabled()
+
+    if transaction.get_connection().in_atomic_block:
+
+        raise RuntimeError(
+            "Payment reconciliation must run outside "
+            "an existing database transaction."
+        )
+
+    local_order = (
+        payment_repository.payment_order_for_reconciliation(
+            order_id
+        )
+    )
+
+    if local_order is None:
+        raise RecordNotFound
+
+    if local_order.status == PaymentOrder.Status.PAID:
+
+        return {
+            "payment_order_id": str(local_order.pk),
+            "status": "already_paid",
+        }
+
+    if local_order.status not in (
+        PaymentOrder.Status.CREATING,
+        PaymentOrder.Status.UNKNOWN,
+        PaymentOrder.Status.CREATED,
+        PaymentOrder.Status.ATTEMPTED,
+    ):
+
+        return {
+            "payment_order_id": str(local_order.pk),
+            "status": "skipped",
+        }
+
+    cutoff = timezone.now() - timedelta(
+        minutes=STALE_ORDER_MINUTES
+    )
+
+    if local_order.updated_at > cutoff:
+
+        return {
+            "payment_order_id": str(local_order.pk),
+            "status": "not_due",
+        }
+
+    if not local_order.gateway_order_id:
+
+        gateway_order = _find_gateway_order(
+            local_order
+        )
+
+        if gateway_order is None:
+
+            logger.warning(
+                "Gateway order remains unresolved "
+                "payment_order_id=%s",
+                local_order.pk,
+            )
+
+            return {
+                "payment_order_id": str(local_order.pk),
+                "status": "unresolved",
+            }
+
+        local_order = _attach_recovered_order(
+            local_order=local_order,
+            gateway_order=gateway_order,
+        )
+
+    else:
+
+        gateway_order = razorpay_service.fetch_order(
+            local_order.gateway_order_id
+        )
+
+        _validate_gateway_order(
+            local_order=local_order,
+            gateway_order=gateway_order,
+        )
+
+        if local_order.status in (
+            PaymentOrder.Status.CREATING,
+            PaymentOrder.Status.UNKNOWN,
+        ):
+
+            raise PaymentConflictError(
+                "Inconsistent local payment order state."
+            )
+
+    if local_order.status == PaymentOrder.Status.PAID:
+
+        return {
+            "payment_order_id": str(local_order.pk),
+            "status": "already_paid",
+        }
+
+    return _reconcile_order_payment(
+        local_order
+    )
+
+========== marketplace/services/razorpay_service.py ==========
+
+import hashlib
+import hmac
+import logging
+from contextlib import contextmanager
+
+import razorpay
+import requests
+
+from django.conf import settings
+
+from razorpay.errors import (
+    BadRequestError,
+    GatewayError,
+    ServerError,
+)
+
+from ..exceptions import (
+    PaymentGatewayError,
+    PaymentGatewayUnavailable,
+    PaymentGatewayTimeout,
+    PaymentVerificationError,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================
+# RAZORPAY CLIENT
+# =========================================================
+
+@contextmanager
+def _gateway_client():
+
+    if not settings.RAZORPAY_ENABLED:
+        raise PaymentGatewayUnavailable(
+            "Online payments are currently disabled."
+        )
+
+    with requests.Session() as session:
+
+        client = razorpay.Client(
+            session=session,
+            auth=(
+                settings.RAZORPAY_KEY_ID,
+                settings.RAZORPAY_KEY_SECRET,
+            ),
+        )
+
+        # Never blindly retry gateway order creation.
+        client.retry_enabled = False
+
+        yield client
+
+
+# =========================================================
+# GATEWAY REQUEST HANDLING
+# =========================================================
+
+def _execute(operation, callback):
+
+    try:
+        with _gateway_client() as client:
+            response = callback(client)
+
+        if not isinstance(response, dict):
+            logger.error(
+                "Invalid gateway response operation=%s",
+                operation,
+            )
+
+            raise PaymentGatewayError(
+                "Invalid payment gateway response."
+            )
+
+        return response
+
+    except requests.exceptions.Timeout as exc:
+
+        logger.warning(
+            "Gateway timeout operation=%s",
+            operation,
+        )
+
+        raise PaymentGatewayTimeout() from exc
+
+    except requests.exceptions.ConnectionError as exc:
+
+        logger.warning(
+            "Gateway connection failure operation=%s",
+            operation,
+        )
+
+        raise PaymentGatewayUnavailable() from exc
+
+    except BadRequestError as exc:
+
+        logger.warning(
+            "Gateway rejected request operation=%s",
+            operation,
+        )
+
+        raise PaymentGatewayError(
+            "Payment gateway rejected the request."
+        ) from exc
+
+    except (GatewayError, ServerError) as exc:
+
+        logger.error(
+            "Gateway service failure operation=%s",
+            operation,
+        )
+
+        raise PaymentGatewayError() from exc
+
+    except (requests.exceptions.RequestException, ValueError) as exc:
+
+        logger.error(
+            "Gateway communication failure operation=%s",
+            operation,
+        )
+
+        raise PaymentGatewayError() from exc
+
+
+# =========================================================
+# CREATE RAZORPAY ORDER
+# =========================================================
+
+def create_order(
+    *,
+    amount_minor,
+    receipt,
+    booking_reference,
+):
+
+    if (
+        isinstance(amount_minor, bool)
+        or not isinstance(amount_minor, int)
+        or amount_minor <= 0
+    ):
+        raise PaymentVerificationError(
+            "Invalid payment amount."
+        )
+
+    if not receipt or len(receipt) > 40:
+        raise PaymentVerificationError(
+            "Invalid payment receipt."
+        )
+
+    payload = {
+        "amount": amount_minor,
+        "currency": settings.PAYMENT_CURRENCY,
+        "receipt": receipt,
+        "partial_payment": False,
+        "notes": {
+            "booking_reference": str(booking_reference),
+        },
+    }
+
+    response = _execute(
+        "create_order",
+        lambda client: client.order.create(
+            data=payload,
+            timeout=settings.RAZORPAY_TIMEOUT_SECONDS,
+        ),
+    )
+
+    gateway_order_id = response.get("id")
+
+    if (
+        not isinstance(gateway_order_id, str)
+        or not gateway_order_id.startswith("order_")
+        or len(gateway_order_id) > 100
+        or response.get("amount") != amount_minor
+        or response.get("currency")
+        != settings.PAYMENT_CURRENCY
+        or response.get("receipt") != receipt
+    ):
+        logger.error(
+            "Gateway order response validation failed"
+        )
+
+        raise PaymentGatewayError(
+            "Gateway order details could not be validated."
+        )
+
+    logger.info(
+        "Gateway order created booking_reference=%s",
+        booking_reference,
+    )
+
+    return response
+
+
+# =========================================================
+# FETCH RAZORPAY ORDER
+# =========================================================
+
+def fetch_order(gateway_order_id):
+
+    if (
+        not isinstance(gateway_order_id, str)
+        or not gateway_order_id.startswith("order_")
+        or len(gateway_order_id) > 100
+        or not gateway_order_id[6:].isalnum()
+    ):
+        raise PaymentVerificationError(
+            "Invalid gateway order identifier."
+        )
+
+    return _execute(
+        "fetch_order",
+        lambda client: client.order.fetch(
+            gateway_order_id,
+            timeout=settings.RAZORPAY_TIMEOUT_SECONDS,
+        ),
+    )
+
+
+# =========================================================
+# FETCH RAZORPAY PAYMENT
+# =========================================================
+
+def fetch_payment(gateway_payment_id):
+
+    if (
+        not isinstance(gateway_payment_id, str)
+        or not gateway_payment_id.startswith("pay_")
+        or len(gateway_payment_id) > 100
+        or not gateway_payment_id[4:].isalnum()
+    ):
+        raise PaymentVerificationError(
+            "Invalid gateway payment identifier."
+        )
+
+    return _execute(
+        "fetch_payment",
+        lambda client: client.payment.fetch(
+            gateway_payment_id,
+            timeout=settings.RAZORPAY_TIMEOUT_SECONDS,
+        ),
+    )
+
+
+# =========================================================
+# SIGNATURE VALIDATION
+# =========================================================
+
+def _validate_signature(
+    *,
+    message,
+    secret,
+    signature,
+):
+
+    if not secret:
+        raise PaymentGatewayUnavailable(
+            "Payment verification is unavailable."
+        )
+
+    if (
+        not isinstance(signature, str)
+        or len(signature) != 64
+        or any(
+            char not in "0123456789abcdefABCDEF"
+            for char in signature
+        )
+    ):
+        raise PaymentVerificationError(
+            "Invalid payment signature."
+        )
+
+    expected_signature = hmac.new(
+        key=secret.encode("utf-8"),
+        msg=message,
+        digestmod=hashlib.sha256,
+    ).hexdigest()
+
+    if not hmac.compare_digest(
+        expected_signature,
+        signature.lower(),
+    ):
+        logger.warning(
+            "Payment signature verification failed"
+        )
+
+        raise PaymentVerificationError(
+            "Payment signature verification failed."
+        )
+
+    return True
+
+
+# =========================================================
+# VERIFY CHECKOUT SIGNATURE
+# =========================================================
+
+def verify_payment_signature(
+    *,
+    gateway_order_id,
+    gateway_payment_id,
+    signature,
+):
+
+    if not settings.RAZORPAY_ENABLED:
+        raise PaymentGatewayUnavailable()
+
+    if (
+        not isinstance(gateway_order_id, str)
+        or not gateway_order_id.startswith("order_")
+        or not isinstance(gateway_payment_id, str)
+        or not gateway_payment_id.startswith("pay_")
+    ):
+        raise PaymentVerificationError(
+            "Invalid payment identifiers."
+        )
+
+    message = (
+        f"{gateway_order_id}|{gateway_payment_id}"
+    ).encode("utf-8")
+
+    return _validate_signature(
+        message=message,
+        secret=settings.RAZORPAY_KEY_SECRET,
+        signature=signature,
+    )
+
+
+# =========================================================
+# VERIFY WEBHOOK SIGNATURE
+# =========================================================
+
+def verify_webhook_signature(
+    *,
+    raw_body,
+    signature,
+):
+
+    if not settings.RAZORPAY_ENABLED:
+        raise PaymentGatewayUnavailable()
+
+    if not isinstance(raw_body, bytes):
+        raise PaymentVerificationError(
+            "Invalid webhook request body."
+        )
+
+    return _validate_signature(
+        message=raw_body,
+        secret=settings.RAZORPAY_WEBHOOK_SECRET,
+        signature=signature,
+    )
+    
+    
+# =========================================================
+# PAYMENT RECONCILIATION — FETCH ORDERS
+# =========================================================
+
+def list_orders(
+    *,
+    from_timestamp,
+    to_timestamp,
+    count=100,
+    skip=0,
+):
+
+    if (
+        type(from_timestamp) is not int
+        or type(to_timestamp) is not int
+        or from_timestamp < 0
+        or to_timestamp < from_timestamp
+    ):
+
+        raise PaymentVerificationError(
+            "Invalid gateway order search time range."
+        )
+
+    if (
+        type(count) is not int
+        or not 1 <= count <= 100
+    ):
+
+        raise PaymentVerificationError(
+            "Order page size must be between 1 and 100."
+        )
+
+    if type(skip) is not int or skip < 0:
+
+        raise PaymentVerificationError(
+            "Invalid gateway order pagination offset."
+        )
+
+    payload = {
+        "from": from_timestamp,
+        "to": to_timestamp,
+        "count": count,
+        "skip": skip,
+    }
+
+    response = _execute(
+        "list_orders",
+        lambda client: client.order.all(
+            data=payload,
+            timeout=settings.RAZORPAY_TIMEOUT_SECONDS,
+        ),
+    )
+
+    items = response.get("items")
+
+    if (
+        not isinstance(items, list)
+        or not all(
+            isinstance(item, dict)
+            for item in items
+        )
+    ):
+
+        raise PaymentGatewayError(
+            "Invalid gateway order collection response."
+        )
+
+    return items
+# =========================================================
+# PAYMENT RECONCILIATION — FETCH ORDER PAYMENTS
+# =========================================================
+
+def fetch_order_payments(gateway_order_id):
+
+    if (
+        not isinstance(gateway_order_id, str)
+        or not gateway_order_id.startswith("order_")
+        or len(gateway_order_id) > 100
+        or not gateway_order_id[6:].isalnum()
+    ):
+
+        raise PaymentVerificationError(
+            "Invalid gateway order ID."
+        )
+
+    response = _execute(
+        "fetch_order_payments",
+        lambda client: client.order.payments(
+            gateway_order_id,
+            timeout=settings.RAZORPAY_TIMEOUT_SECONDS,
+        ),
+    )
+
+    items = response.get("items")
+
+    if (
+        not isinstance(items, list)
+        or not all(
+            isinstance(item, dict)
+            for item in items
+        )
+    ):
+
+        raise PaymentGatewayError(
+            "Invalid gateway payment collection response."
+        )
+
+    return items
+
+========== marketplace/repositories/payment_repository.py ==========
+
+from uuid import uuid4
+
+from django.db import connection
+from django.utils import timezone
+
+from datetime import timedelta
+
+from django.conf import settings
+from django.db.models import Q
+
+from ..models import (
+    Booking,
+    Payment,
+    PaymentOrder,
+    PaymentAttempt,
+    ProviderSettlement,
+    Review,
+    OutboxEvent,
+)
+
+from ..models import (
+    Booking,
+    Payment,
+    PaymentOrder,
+    PaymentAttempt,
+    PaymentWebhookEvent,
+    ProviderSettlement,
+    Review,
+    OutboxEvent,
+)
+
+
+# =========================================================
+# EXISTING PAYMENT OPERATIONS
+# =========================================================
+
+def payment_for_booking(booking):
+    return Payment.objects.filter(
+        booking=booking,
+    ).first()
+
+
+def create_payment(booking):
+    return Payment.objects.create(
+        booking=booking,
+        amount=booking.price,
+        reference=uuid4(),
+        mode="DEMO",
+    )
+
+
+# =========================================================
+# PROVIDER SETTLEMENT
+# =========================================================
+
+def settlement_for_booking(booking):
+    return ProviderSettlement.objects.filter(
+        booking=booking,
+    ).first()
+
+
+def create_settlement(booking):
+    return ProviderSettlement.objects.create(
+        booking=booking,
+        contractor_id=booking.contractor_id,
+        amount=booking.provider_amount,
+        commission=booking.commission_amount,
+        mode="DEMO",
+    )
+
+
+# =========================================================
+# CUSTOMER REVIEW
+# =========================================================
+
+def review_for_booking(booking):
+    return Review.objects.filter(
+        booking=booking,
+    ).first()
+
+
+def create_review(booking, validated_data):
+    return Review.objects.create(
+        booking=booking,
+        **validated_data,
+    )
+
+
+def booking_with_payment_data(pk):
+    return Booking.objects.select_related(
+        "service",
+        "payment",
+        "settlement",
+        "review",
+    ).get(pk=pk)
+
+
+# =========================================================
+# PAYMENT ORDER LOOKUP
+# =========================================================
+
+def order_by_idempotency_key(
+    booking_id,
+    idempotency_key,
+):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT id
+            FROM marketplace_paymentorder
+            WHERE booking_id = %s
+              AND idempotency_key = %s
+            LIMIT 1
+            """,
+            [booking_id, idempotency_key],
+        )
+
+        row = cursor.fetchone()
+
+    if row is None:
+        return None
+
+    return PaymentOrder.objects.get(pk=row[0])
+
+
+def active_payment_order(booking_id):
+
+    active_statuses = [
+        PaymentOrder.Status.CREATING,
+        PaymentOrder.Status.CREATED,
+        PaymentOrder.Status.ATTEMPTED,
+        PaymentOrder.Status.UNKNOWN,
+    ]
+
+    return PaymentOrder.objects.filter(
+        booking_id=booking_id,
+        status__in=active_statuses,
+    ).first()
+
+
+def payment_order_by_gateway_id(gateway_order_id):
+    return PaymentOrder.objects.filter(
+        gateway_order_id=gateway_order_id,
+    ).first()
+
+
+def lock_payment_order(order_id):
+    return PaymentOrder.objects.select_for_update().filter(
+        pk=order_id,
+    ).first()
+
+
+# =========================================================
+# PAYMENT ORDER RESERVATION
+# =========================================================
+
+def reserve_payment_order(
+    *,
+    booking,
+    idempotency_key,
+    amount_minor,
+    currency,
+    gateway_mode,
+):
+    order_id = uuid4()
+
+    return PaymentOrder.objects.create(
+        id=order_id,
+        booking=booking,
+        idempotency_key=idempotency_key,
+        gateway="RAZORPAY",
+        gateway_mode=gateway_mode,
+        receipt=f"ON-{order_id.hex}",
+        amount_minor=amount_minor,
+        currency=currency,
+        status=PaymentOrder.Status.CREATING,
+    )
+
+
+# =========================================================
+# PAYMENT ORDER STATUS
+# =========================================================
+
+def mark_order_created(order, gateway_order_id):
+
+    order.gateway_order_id = gateway_order_id
+    order.status = PaymentOrder.Status.CREATED
+    order.failure_code = ""
+
+    order.save(
+        update_fields=[
+            "gateway_order_id",
+            "status",
+            "failure_code",
+            "updated_at",
+        ]
+    )
+
+    return order
+
+
+def mark_order_unknown(order, failure_code):
+
+    order.status = PaymentOrder.Status.UNKNOWN
+    order.failure_code = failure_code[:100]
+
+    order.save(
+        update_fields=[
+            "status",
+            "failure_code",
+            "updated_at",
+        ]
+    )
+
+    return order
+
+
+def mark_order_paid(order):
+
+    order.status = PaymentOrder.Status.PAID
+    order.failure_code = ""
+
+    order.save(
+        update_fields=[
+            "status",
+            "failure_code",
+            "updated_at",
+        ]
+    )
+
+    return order
+
+
+# =========================================================
+# PAYMENT ATTEMPTS
+# =========================================================
+
+def payment_attempt_by_gateway_id(gateway_payment_id):
+    return PaymentAttempt.objects.filter(
+        gateway_payment_id=gateway_payment_id,
+    ).first()
+
+
+def create_captured_attempt(
+    *,
+    payment_order,
+    gateway_payment_id,
+    amount_minor,
+    currency,
+    method,
+    captured_at,
+):
+    return PaymentAttempt.objects.create(
+        payment_order=payment_order,
+        gateway_payment_id=gateway_payment_id,
+        amount_minor=amount_minor,
+        currency=currency,
+        status=PaymentAttempt.Status.CAPTURED,
+        method=method,
+        captured_at=captured_at,
+    )
+
+
+def mark_attempt_captured(
+    attempt,
+    *,
+    method,
+    captured_at,
+):
+    attempt.status = PaymentAttempt.Status.CAPTURED
+    attempt.method = method
+    attempt.captured_at = captured_at
+    attempt.failure_code = ""
+
+    attempt.save(
+        update_fields=[
+            "status",
+            "method",
+            "captured_at",
+            "failure_code",
+            "updated_at",
+        ]
+    )
+
+    return attempt
+
+
+# =========================================================
+# SUCCESSFUL GATEWAY PAYMENT
+# =========================================================
+
+def create_gateway_payment(
+    *,
+    booking,
+    payment_attempt,
+    gateway_mode,
+    currency,
+    captured_at,
+):
+    return Payment.objects.create(
+        booking=booking,
+        amount=booking.price,
+        reference=uuid4(),
+        mode="RAZORPAY",
+        currency=currency,
+        gateway_mode=gateway_mode,
+        payment_attempt=payment_attempt,
+        captured_at=captured_at,
+    )
+    
+    
+# =========================================================
+# WEBHOOK EVENT PERSISTENCE
+# =========================================================
+
+def store_webhook_event(
+    *,
+    gateway_mode,
+    event_id,
+    event_type,
+    payload,
+    payload_hash,
+    status,
+):
+
+    return PaymentWebhookEvent.objects.get_or_create(
+        gateway="RAZORPAY",
+        gateway_mode=gateway_mode,
+        event_id=event_id,
+        defaults={
+            "event_type": event_type,
+            "payload": payload,
+            "payload_hash": payload_hash,
+            "status": status,
+        },
+    )
+
+
+def lock_webhook_event(event_pk):
+
+    return (
+        PaymentWebhookEvent.objects
+        .select_for_update()
+        .filter(pk=event_pk)
+        .first()
+    )
+
+
+def mark_webhook_processed(event):
+
+    event.status = (
+        PaymentWebhookEvent.Status.PROCESSED
+    )
+
+    event.processed_at = timezone.now()
+    event.processing_started_at = None
+    event.next_attempt_at = None
+    event.last_error = ""
+
+    event.save(
+        update_fields=[
+            "status",
+            "processed_at",
+            "processing_started_at",
+            "next_attempt_at",
+            "last_error",
+        ]
+    )
+
+    return event
+
+
+def mark_webhook_failed(
+    event,
+    *,
+    error_code,
+    next_attempt_at,
+):
+
+    event.status = (
+        PaymentWebhookEvent.Status.FAILED
+    )
+
+    event.attempts += 1
+    event.last_error = error_code[:255]
+    event.next_attempt_at = next_attempt_at
+    event.processing_started_at = None
+
+    event.save(
+        update_fields=[
+            "status",
+            "attempts",
+            "last_error",
+            "next_attempt_at",
+            "processing_started_at",
+        ]
+    )
+
+    return event
+
+
+# =========================================================
+# TRANSACTIONAL OUTBOX
+# =========================================================
+
+def create_payment_captured_event(
+    *,
+    booking,
+    payment,
+    payment_order,
+    payment_attempt,
+):
+    event, _ = OutboxEvent.objects.get_or_create(
+        deduplication_key=(
+            f"payment.captured:{payment.reference}"
+        ),
+        defaults={
+            "event_type": "payment.captured",
+            "event_version": 1,
+            "aggregate_type": "Payment",
+            "aggregate_id": str(payment.reference),
+            "topic": "ontract.payment.events",
+            "payload": {
+                "booking_id": booking.pk,
+                "booking_reference": (
+                    booking.booking_reference
+                ),
+                "payment_reference": str(
+                    payment.reference
+                ),
+                "payment_order_id": str(
+                    payment_order.pk
+                ),
+                "gateway_order_id": (
+                    payment_order.gateway_order_id
+                ),
+                "gateway_payment_id": (
+                    payment_attempt.gateway_payment_id
+                ),
+                "amount_minor": (
+                    payment_attempt.amount_minor
+                ),
+                "currency": payment.currency,
+                "gateway": "RAZORPAY",
+                "gateway_mode": payment.gateway_mode,
+                "recorded_at": timezone.now().isoformat(),
+            },
+            "status": OutboxEvent.Status.PENDING,
+        },
+    )
+
+    return event
+
+
+# =========================================================
+# PAYMENT RECONCILIATION QUERIES
+# =========================================================
+
+def payment_orders_for_reconciliation(
+    *,
+    limit=100,
+    stale_minutes=5,
+):
+
+    cutoff = timezone.now() - timedelta(
+        minutes=stale_minutes
+    )
+
+    return list(
+        PaymentOrder.objects.filter(
+            gateway="RAZORPAY",
+            gateway_mode=settings.PAYMENT_MODE,
+            status__in=[
+                PaymentOrder.Status.CREATING,
+                PaymentOrder.Status.UNKNOWN,
+                PaymentOrder.Status.CREATED,
+                PaymentOrder.Status.ATTEMPTED,
+            ],
+            updated_at__lte=cutoff,
+        )
+        .order_by("updated_at", "pk")
+        .values_list("pk", flat=True)[:limit]
+    )
+
+
+def payment_order_for_reconciliation(order_id):
+
+    return (
+        PaymentOrder.objects.filter(
+            pk=order_id,
+            gateway="RAZORPAY",
+            gateway_mode=settings.PAYMENT_MODE,
+        )
+        .first()
+    )
+
+
+# =========================================================
+# WEBHOOK RETRY QUERIES
+# =========================================================
+
+def webhook_events_for_retry(
+    *,
+    limit=100,
+    max_attempts=10,
+):
+
+    now = timezone.now()
+
+    return list(
+        PaymentWebhookEvent.objects.filter(
+            gateway="RAZORPAY",
+            gateway_mode=settings.PAYMENT_MODE,
+            attempts__lt=max_attempts,
+        )
+        .filter(
+            Q(
+                status=PaymentWebhookEvent.Status.PENDING
+            )
+            |
+            Q(
+                status=PaymentWebhookEvent.Status.FAILED,
+                next_attempt_at__lte=now,
+            )
+        )
+        .order_by("received_at", "pk")
+        .values_list("pk", flat=True)[:limit]
+    )
+
+========== marketplace/routes/payment_routes.py ==========
+
+import logging
+
+from django.conf import settings
+
+from rest_framework.decorators import (
+    api_view,
+    permission_classes,
+    authentication_classes,
+)
+
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from ..request_serializers import (
+    ReviewInput,
+    PaymentOrderInput,
+    PaymentVerificationInput,
+)
+
+from ..serializers import BookingSerializer
+
+from ..services import (
+    account_service,
+    payment_service,
+    payment_webhook_service,
+)
+
+from ..exceptions import (
+    RecordNotFound,
+    WorkflowError,
+)
+
+from .request_helpers import (
+    IsCustomer,
+    IsMarketplaceAdmin,
+    service_error_response,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================
+# CREATE PAYMENT ORDER
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def create_payment_order(request, pk):
+
+    serializer = PaymentOrderInput(
+        data=request.data
+    )
+
+    serializer.is_valid(raise_exception=True)
+
+    try:
+
+        customer = account_service.customer_profile(
+            request.user
+        )
+
+        result = payment_service.create_payment_order(
+            pk=pk,
+            customer=customer,
+            idempotency_key=serializer.validated_data[
+                "idempotency_key"
+            ],
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(result, status=200)
+
+
+# =========================================================
+# VERIFY CUSTOMER PAYMENT
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def verify_payment(request, pk):
+
+    serializer = PaymentVerificationInput(
+        data=request.data
+    )
+
+    serializer.is_valid(raise_exception=True)
+
+    try:
+
+        customer = account_service.customer_profile(
+            request.user
+        )
+
+        booking = payment_service.verify_customer_payment(
+            pk=pk,
+            customer=customer,
+            **serializer.validated_data,
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        BookingSerializer(booking).data,
+        status=200,
+    )
+
+
+# =========================================================
+# RAZORPAY WEBHOOK
+# =========================================================
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def razorpay_webhook(request):
+
+    try:
+
+        result = (
+            payment_webhook_service.receive_webhook(
+                raw_body=request.body,
+                signature=request.headers.get(
+                    "X-Razorpay-Signature", ""
+                ),
+                event_id=request.headers.get(
+                    "X-Razorpay-Event-Id", ""
+                ),
+            )
+        )
+
+    except WorkflowError as error:
+        return service_error_response(error)
+
+    return Response(result, status=200)
+
+
+# =========================================================
+# EXISTING DEMO PAYMENT
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def demo_payment(request, pk):
+
+    if not settings.DEMO_PAYMENTS_ENABLED:
+        return Response(
+            {"detail": "Demo payments are disabled."},
+            status=403,
+        )
+
+    try:
+
+        booking = payment_service.record_demo_payment(
+            pk,
+            account_service.customer_profile(
+                request.user
+            ),
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        BookingSerializer(booking).data
+    )
+
+
+# =========================================================
+# EXISTING DEMO SETTLEMENT
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def demo_settlement(request, pk):
+
+    if not settings.DEMO_PAYMENTS_ENABLED:
+        return Response(
+            {"detail": "Demo settlements are disabled."},
+            status=403,
+        )
+
+    try:
+
+        booking = payment_service.record_demo_settlement(
+            pk
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        BookingSerializer(booking).data
+    )
+
+
+# =========================================================
+# EXISTING CUSTOMER REVIEW
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def review_booking(request, pk):
+
+    serializer = ReviewInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    try:
+
+        booking = payment_service.submit_review(
+            pk,
+            account_service.customer_profile(
+                request.user
+            ),
+            serializer.validated_data,
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        BookingSerializer(booking).data,
+        status=201,
+    )
+
+========== marketplace/urls.py ==========
+
+from django.urls import path
+
+from .routes import (
+    admin_routes,
+    availability_routes,
+    cart_routes,
+    contractor_routes,
+    customer_routes,
+    homepage_routes,
+    payment_routes,
+    contractor_management_routes,
+    otp_routes,
+)
+
+
+# =========================================================
+# CUSTOMER API ROUTES
+# =========================================================
+
+urlpatterns = [
+    path("session/", customer_routes.session_info),
+    path("address/", customer_routes.save_address),
+    path("register/", customer_routes.register),
+    path("login/", customer_routes.sign_in),
+    path("otp/verify/", otp_routes.otp_verify),
+    path("otp/resend/", otp_routes.otp_resend),
+    path("refresh/", customer_routes.refresh),
+    path("logout/", customer_routes.sign_out),
+    path("categories/", customer_routes.categories),
+    path("services/", customer_routes.services),
+    path("services/featured/", customer_routes.featured_services),
+    path(
+        "services/<int:pk>/slots/",
+        availability_routes.available_slots,
+    ),
+    path("bookings/", customer_routes.bookings),
+    path(
+        "bookings/<int:pk>/cancel/",
+        customer_routes.cancel,
+    ),
+    path("bookings/cart/", cart_routes.checkout_cart),
+]
+
+
+# =========================================================
+# ADMIN API ROUTES
+# =========================================================
+
+urlpatterns += [
+    path("admin/session/", admin_routes.admin_session),
+    path("admin/login/", admin_routes.admin_sign_in),
+    path("admin/refresh/", customer_routes.refresh),
+    path("admin/logout/", customer_routes.sign_out),
+    path("admin/admins/", admin_routes.admin_admins),
+    path("admin/overview/", admin_routes.admin_overview),
+
+    # Booking management
+    path("admin/bookings/", admin_routes.admin_bookings),
+    path(
+        "admin/bookings/<int:pk>/status/",
+        admin_routes.admin_booking_status,
+    ),
+    path(
+        "admin/bookings/<int:pk>/available-contractors/",
+        availability_routes.available_contractors,
+    ),
+    path(
+        "admin/bookings/<int:pk>/assign/",
+        admin_routes.admin_assign,
+    ),
+
+    # Customer management
+    path(
+        "admin/customers/",
+        admin_routes.admin_customers,
+    ),
+
+    # Service management
+    path("admin/services/", admin_routes.admin_services),
+    path(
+        "admin/services/<int:pk>/",
+        admin_routes.admin_service_update,
+    ),
+
+    # Category management
+    path(
+        "admin/categories/",
+        admin_routes.admin_categories,
+    ),
+    path(
+        "admin/categories/<int:pk>/",
+        admin_routes.admin_category_update,
+    ),
+
+    # Existing contractor routes
+    path(
+        "admin/contractors/",
+        admin_routes.admin_contractors,
+    ),
+    path(
+        "admin/contractors/<int:pk>/categories/",
+        admin_routes.admin_contractor_categories,
+    ),
+
+    # Contractor applications
+    path(
+        "admin/contractor-applications/",
+        admin_routes.admin_contractor_applications,
+    ),
+    path(
+        "admin/contractor-applications/<int:pk>/review/",
+        admin_routes.admin_review_contractor_application,
+    ),
+
+    # Finance management
+    path(
+        "admin/bookings/<int:pk>/settle-demo/",
+        payment_routes.demo_settlement,
+    ),
+    path(
+        "admin/finance/",
+        admin_routes.admin_finance,
+    ),
+]
+
+
+# =========================================================
+# CONTRACTOR MANAGEMENT API ROUTES
+# =========================================================
+
+urlpatterns += [
+    path(
+        "admin/contractor-management/",
+        contractor_management_routes.contractor_management,
+    ),
+    path(
+        "admin/contractor-management/<int:pk>/",
+        contractor_management_routes.contractor_management_detail,
+    ),
+    path(
+        "admin/contractor-management/<int:pk>/status/",
+        contractor_management_routes.contractor_management_status,
+    ),
+]
+
+
+# =========================================================
+# CONTRACTOR API ROUTES
+# =========================================================
+
+urlpatterns += [
+    path(
+        "contractor/session/",
+        contractor_routes.contractor_session,
+    ),
+    path(
+        "contractor/register/",
+        contractor_routes.contractor_register,
+    ),
+    path(
+        "contractor/login/",
+        contractor_routes.contractor_login,
+    ),
+    path(
+        "contractor/refresh/",
+        customer_routes.refresh,
+    ),
+    path(
+        "contractor/logout/",
+        customer_routes.sign_out,
+    ),
+    path(
+        "contractor/jobs/",
+        contractor_routes.contractor_jobs,
+    ),
+    path(
+        "contractor/jobs/<int:pk>/action/",
+        contractor_routes.contractor_action,
+    ),
+]
+
+
+# =========================================================
+# PAYMENT AND REVIEW API ROUTES
+# =========================================================
+
+urlpatterns += [
+
+    # Razorpay order creation
+    path(
+        "bookings/<int:pk>/payment/order/",
+        payment_routes.create_payment_order,
+        name="create-payment-order",
+    ),
+
+    # Razorpay payment verification
+    path(
+        "bookings/<int:pk>/payment/verify/",
+        payment_routes.verify_payment,
+        name="verify-payment",
+    ),
+
+    # Razorpay server-to-server webhook
+    path(
+        "payments/webhooks/razorpay/",
+        payment_routes.razorpay_webhook,
+        name="razorpay-webhook",
+    ),
+
+    # Existing demo payment
+    path(
+        "bookings/<int:pk>/pay-demo/",
+        payment_routes.demo_payment,
+    ),
+
+    # Existing customer review
+    path(
+        "bookings/<int:pk>/review/",
+        payment_routes.review_booking,
+    ),
+]
+
+
+# =========================================================
+# HOMEPAGE BANNER API ROUTES
+# =========================================================
+
+urlpatterns += [
+    path(
+        "homepage/banners/",
+        homepage_routes.customer_homepage_banners,
+    ),
+    path(
+        "admin/homepage/banners/",
+        homepage_routes.admin_homepage_banners,
+    ),
+    path(
+        "admin/homepage/banners/<int:pk>/",
+        homepage_routes.admin_homepage_banner_detail,
+    ),
+]
+
+========== ../frontend/src/customer/customerApi.js ==========
+
+import apiClient from "../shared/apiClient";
+
+export default function api(path, data) {
+  return apiClient(path, data);
+}
+
+export function createPaymentOrder(bookingId, idempotencyKey) {
+  return api(
+    `bookings/${bookingId}/payment/order/`,
+    {
+      idempotency_key: idempotencyKey,
+    },
+  );
+}
+
+export function verifyPayment(bookingId, payment) {
+  return api(
+    `bookings/${bookingId}/payment/verify/`,
+    {
+      gateway_order_id: payment.razorpay_order_id,
+      gateway_payment_id: payment.razorpay_payment_id,
+      signature: payment.razorpay_signature,
+    },
+  );
+}
+
+export function fetchCustomerBookings() {
+  return api("bookings/");
+}
+
+========== ../frontend/src/customer/hooks/useRazorpayPayment.js ==========
+
+import { useCallback, useRef, useState } from "react";
+
+import {
+  createPaymentOrder,
+  verifyPayment,
+  fetchCustomerBookings,
+} from "../customerApi";
+
+import {
+  loadRazorpayCheckout,
+  openRazorpayCheckout,
+} from "../services/razorpayCheckout";
+
+// =========================================================
+// PAYMENT REQUEST STORAGE
+// =========================================================
+
+const STORAGE_PREFIX = "ontract-payment-request-v1";
+
+function storageKey(customerId, bookingId) {
+  return `${STORAGE_PREFIX}:${customerId}:${bookingId}`;
+}
+
+function getIdempotencyKey(customerId, bookingId) {
+  const key = storageKey(customerId, bookingId);
+
+  let existing = null;
+
+  try {
+    existing = sessionStorage.getItem(key);
+  } catch {
+    // Session storage may be unavailable.
+  }
+
+  if (
+    existing &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      existing,
+    )
+  ) {
+    return existing;
+  }
+
+  if (!window.crypto?.randomUUID) {
+    throw new Error(
+      "Secure payment requires HTTPS or localhost.",
+    );
+  }
+
+  const requestId = window.crypto.randomUUID();
+
+  try {
+    sessionStorage.setItem(key, requestId);
+  } catch {
+    // Backend active-order protection remains available.
+  }
+
+  return requestId;
+}
+
+function clearIdempotencyKey(customerId, bookingId) {
+  try {
+    sessionStorage.removeItem(
+      storageKey(customerId, bookingId),
+    );
+  } catch {
+    // Storage cleanup must not affect payment success.
+  }
+}
+
+// =========================================================
+// CHECK SERVER-CONFIRMED PAYMENT STATUS
+// =========================================================
+
+function isRecordedPayment(booking) {
+  return (
+    ["PAID", "COMPLETED"].includes(booking?.status) &&
+    ["PAID", "TEST_PAID"].includes(booking?.payment_status) &&
+    booking?.receipt?.mode === "RAZORPAY"
+  );
+}
+
+// =========================================================
+// REACT PAYMENT HOOK
+// =========================================================
+
+export default function useRazorpayPayment({
+  user,
+  setBookings,
+  setError,
+  setNotice,
+}) {
+  const paymentLock = useRef(false);
+
+  const sessionRef = useRef(user);
+
+  sessionRef.current = user;
+
+  const [paymentState, setPaymentState] = useState({
+    bookingId: null,
+    status: "idle",
+    message: "",
+  });
+
+  const payBooking = useCallback(
+    async (booking) => {
+      if (paymentLock.current) return;
+
+      if (!user?.id) {
+        setError("Please sign in before making a payment.");
+        return;
+      }
+
+      if (booking.status !== "SERVICE_COMPLETED") {
+        setError("This booking is not eligible for payment.");
+        return;
+      }
+
+      const customerId = user.id;
+
+      const bookingId = booking.id;
+
+      let checkoutSubmitted = false;
+
+      function sameCustomer() {
+        return (
+          sessionRef.current?.id === customerId &&
+          sessionRef.current?.sessionId === user.sessionId
+        );
+      }
+
+      function updateState(status, message = "") {
+        if (!sameCustomer()) return;
+
+        setPaymentState({
+          bookingId,
+          status,
+          message,
+        });
+      }
+
+      async function refreshPaymentStatus() {
+        if (!sameCustomer()) return null;
+
+        const bookings = await fetchCustomerBookings();
+
+        if (!sameCustomer()) return null;
+
+        if (!Array.isArray(bookings)) {
+          throw new Error("Invalid booking history response.");
+        }
+
+        setBookings(bookings);
+
+        return (
+          bookings.find(
+            (item) => item.id === bookingId,
+          ) || null
+        );
+      }
+
+      function completePayment(recordedBooking) {
+        clearIdempotencyKey(customerId, bookingId);
+
+        updateState("success", "Payment verified successfully.");
+
+        if (sameCustomer()) {
+          setNotice(
+            recordedBooking.payment_status === "TEST_PAID"
+              ? "Test payment verified successfully. No real money was charged."
+              : "Payment verified successfully.",
+          );
+        }
+      }
+
+      paymentLock.current = true;
+
+      setError("");
+      setNotice("");
+
+      updateState(
+        "creating",
+        "Preparing secure payment...",
+      );
+
+      try {
+        // Load checkout before reserving a gateway order.
+
+        await loadRazorpayCheckout();
+
+        if (!sameCustomer()) return;
+
+        const idempotencyKey = getIdempotencyKey(
+          customerId,
+          bookingId,
+        );
+
+        const order = await createPaymentOrder(
+          bookingId,
+          idempotencyKey,
+        );
+
+        if (!sameCustomer()) return;
+
+        updateState(
+          "checkout",
+          "Complete your payment in the secure checkout.",
+        );
+
+        const result = await openRazorpayCheckout({
+          order,
+          booking,
+          customer: user,
+
+          onFailure: (message) => {
+            updateState("checkout", message);
+          },
+        });
+
+        if (!sameCustomer()) return;
+
+        if (result.status === "dismissed") {
+          const latestBooking =
+            await refreshPaymentStatus();
+
+          if (isRecordedPayment(latestBooking)) {
+            completePayment(latestBooking);
+          } else {
+            updateState(
+              "pending",
+              "Checkout closed. Refresh your payment status before trying again.",
+            );
+          }
+
+          return;
+        }
+
+        checkoutSubmitted = true;
+
+        updateState(
+          "verifying",
+          "Verifying payment with the server...",
+        );
+
+        const verifiedBooking = await verifyPayment(
+          bookingId,
+          result.payment,
+        );
+
+        if (!sameCustomer()) return;
+
+        if (!isRecordedPayment(verifiedBooking)) {
+          throw new Error(
+            "Payment confirmation is still pending.",
+          );
+        }
+
+        completePayment(verifiedBooking);
+
+        try {
+          await refreshPaymentStatus();
+        } catch {
+          if (sameCustomer()) {
+            setNotice(
+              "Payment verified. Refresh My bookings to view the updated receipt.",
+            );
+          }
+        }
+      } catch (error) {
+        if (!sameCustomer()) return;
+
+        // The webhook may already have recorded the payment.
+
+        let latestBooking = null;
+
+        try {
+          latestBooking = await refreshPaymentStatus();
+        } catch {
+          // Preserve the original payment outcome.
+        }
+
+        if (!sameCustomer()) return;
+
+        if (isRecordedPayment(latestBooking)) {
+          completePayment(latestBooking);
+          return;
+        }
+
+        if (checkoutSubmitted || error.status === 409) {
+          updateState(
+            "pending",
+            "Payment confirmation is pending. Do not pay again until the payment status is confirmed.",
+          );
+
+          setNotice(
+            "Refresh your bookings to check the latest payment status.",
+          );
+        } else {
+          updateState(
+            "error",
+            error.message || "Unable to start payment.",
+          );
+
+          setError(
+            error.message || "Unable to start payment.",
+          );
+        }
+      } finally {
+        paymentLock.current = false;
+      }
+    },
+    [user, setBookings, setError, setNotice],
+  );
+
+  const paymentBusy = [
+    "creating",
+    "checkout",
+    "verifying",
+  ].includes(paymentState.status);
+
+  return {
+    payBooking,
+    paymentState,
+    paymentBusy,
+  };
+}
+
+========== ../frontend/src/customer/pages/MyBookings.jsx ==========
+
+import React from "react";
+import BookingTracking from "./BookingTracking";
+
+// =========================================================
+// BOOKING REFERENCES
+// =========================================================
+
+const bookingReference = (booking) =>
+  booking.booking_reference || "ON-" + String(booking.id).padStart(5, "0");
+
+const orderReference = (booking) =>
+  booking.order_reference ||
+  (booking.order_id != null
+    ? "ORD-" + String(booking.order_id).padStart(5, "0")
+    : "");
+
+// =========================================================
+// PAYMENT STATUS
+// =========================================================
+
+function paymentLabel(booking) {
+  switch (booking.payment_status) {
+    case "DEMO_PAID":
+      return "Demo payment recorded";
+
+    case "TEST_PAID":
+      return "Test payment verified";
+
+    case "PAID":
+      return "Payment verified";
+
+    case "PAYMENT_REVIEW_REQUIRED":
+      return "Payment under review";
+
+    default:
+      return "Payment pending";
+  }
+}
+
+function hasReceipt(booking) {
+  const receipt = booking.receipt;
+
+  if (!["PAID", "COMPLETED"].includes(booking.status) || !receipt?.reference) {
+    return false;
+  }
+
+  if (receipt.mode === "DEMO") {
+    return booking.payment_status === "DEMO_PAID";
+  }
+
+  return (
+    receipt.mode === "RAZORPAY" &&
+    ((receipt.gateway_mode === "test" &&
+      booking.payment_status === "TEST_PAID") ||
+      (receipt.gateway_mode === "live" && booking.payment_status === "PAID"))
+  );
+}
+
+// =========================================================
+// PDF TEXT HELPERS
+// =========================================================
+
+function pdfText(value) {
+  return String(value ?? "-")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\x20-\x7E]/g, "?");
+}
+
+function formatDate(value) {
+  if (!value) return "Not available";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Not available";
+  }
+
+  return (
+    new Intl.DateTimeFormat("en-GB", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Kolkata",
+    }).format(date) + " IST"
+  );
+}
+
+// =========================================================
+// PAYMENT RECEIPT GENERATION
+// =========================================================
+
+async function downloadReceipt(booking) {
+  if (!hasReceipt(booking)) {
+    throw new Error("A verified payment receipt is not available.");
+  }
+
+  const receipt = booking.receipt;
+
+  const amount = Number(receipt.amount);
+
+  if (
+    receipt.amount == null ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    receipt.currency !== "INR"
+  ) {
+    throw new Error("Invalid recorded payment amount.");
+  }
+
+  const demo = receipt.mode === "DEMO";
+
+  const test = demo || receipt.gateway_mode === "test";
+
+  const bookingId = bookingReference(booking);
+
+  // Load PDF library only when downloading a receipt.
+
+  const { jsPDF } = await import("jspdf");
+
+  const doc = new jsPDF({
+    unit: "mm",
+    format: "a4",
+  });
+
+  // =======================================================
+  // RECEIPT HEADER
+  // =======================================================
+
+  doc.setFillColor(5, 80, 65);
+  doc.rect(0, 0, 210, 38, "F");
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(26);
+  doc.setFont("helvetica", "bold");
+
+  doc.text("ontract.", 18, 16);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(12);
+
+  doc.text(
+    demo
+      ? "HOME SERVICES | DEMO RECEIPT"
+      : test
+        ? "HOME SERVICES | TEST PAYMENT RECEIPT"
+        : "HOME SERVICES | PAYMENT RECEIPT",
+    18,
+    28,
+  );
+
+  doc.setTextColor(24, 52, 46);
+  doc.setFontSize(20);
+  doc.setFont("helvetica", "bold");
+
+  doc.text("Payment receipt", 18, 53);
+
+  let y = 67;
+
+  // =======================================================
+  // PAGE SPACE MANAGEMENT
+  // =======================================================
+
+  function ensureSpace(height) {
+    if (y + height <= 275) return;
+
+    doc.addPage();
+
+    y = 20;
+  }
+
+  // =======================================================
+  // RECEIPT DETAIL ROW
+  // =======================================================
+
+  function row(label, value) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(11);
+
+    const lines = doc.splitTextToSize(pdfText(value), 108);
+
+    const height = Math.max(12, lines.length * 5 + 6);
+
+    ensureSpace(height);
+
+    doc.setFontSize(10);
+    doc.setTextColor(90, 111, 105);
+
+    doc.text(label, 18, y);
+
+    doc.setTextColor(24, 52, 46);
+    doc.setFontSize(11);
+
+    doc.text(lines, 78, y);
+
+    y += height;
+
+    doc.setDrawColor(224, 232, 229);
+    doc.line(18, y - 4, 192, y - 4);
+  }
+
+  // =======================================================
+  // SERVER-CONFIRMED PAYMENT DETAILS
+  // =======================================================
+
+  row("Booking ID", bookingId);
+
+  if (orderReference(booking)) {
+    row("Order ID", orderReference(booking));
+  }
+
+  row("Customer", receipt.customer_name);
+
+  row("Service", booking.service_name);
+
+  row(
+    "Schedule",
+    booking.scheduled_date +
+      " " +
+      String(booking.scheduled_time ?? "").slice(0, 5),
+  );
+
+  row("Transaction reference", receipt.reference);
+
+  if (receipt.gateway_payment_id) {
+    row("Gateway payment ID", receipt.gateway_payment_id);
+  }
+
+  row(
+    "Payment mode",
+    demo
+      ? "Demo payment"
+      : test
+        ? "Razorpay - Test mode"
+        : "Razorpay - Live mode",
+  );
+
+  row(
+    "Payment status",
+    demo ? "Recorded (DEMO)" : test ? "Verified (TEST)" : "Verified",
+  );
+
+  row("Payment date", formatDate(receipt.paid_at));
+
+  if (receipt.recorded_at) {
+    row("Recorded at", formatDate(receipt.recorded_at));
+  }
+
+  // =======================================================
+  // PAYMENT TOTAL
+  // =======================================================
+
+  ensureSpace(55);
+
+  doc.setFillColor(232, 244, 238);
+
+  doc.roundedRect(18, y + 2, 174, 24, 3, 3, "F");
+
+  doc.setTextColor(5, 80, 65);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+
+  doc.text(test ? "Total test payment" : "Total paid", 24, y + 16);
+
+  doc.setFontSize(20);
+
+  doc.text("INR " + amount.toFixed(2), 185, y + 17, { align: "right" });
+
+  // =======================================================
+  // RECEIPT FOOTER
+  // =======================================================
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(90, 111, 105);
+
+  if (test) {
+    doc.text("Test receipt only. No real money was transferred.", 18, y + 38);
+
+    doc.text("Not a tax invoice or proof of a real payment.", 18, y + 44);
+  } else {
+    doc.text("Payment recorded by Ontract.", 18, y + 38);
+
+    doc.text("This payment receipt is not a tax invoice.", 18, y + 44);
+  }
+
+  const suffix = demo
+    ? "demo-receipt"
+    : test
+      ? "test-receipt"
+      : "payment-receipt";
+
+  doc.save(`${bookingId}-${suffix}.pdf`);
+}
+
+// =========================================================
+// CUSTOMER PAYMENT ACTION
+// =========================================================
+
+function PaymentAction({
+  booking,
+  busy,
+  paymentState,
+  payBooking,
+  loadBookings,
+}) {
+  if (booking.status !== "SERVICE_COMPLETED") {
+    return null;
+  }
+
+  const current = paymentState?.bookingId === booking.id ? paymentState : null;
+
+  const status = current?.status || "idle";
+
+  const pending = status === "pending";
+
+  const processing = ["creating", "checkout", "verifying"].includes(status);
+
+  const labels = {
+    creating: "Preparing payment...",
+    checkout: "Checkout open...",
+    verifying: "Verifying payment...",
+  };
+
+  return (
+    <div className="customer-payment-action">
+      {pending ? (
+        <button
+          type="button"
+          className="outline"
+          disabled={busy}
+          onClick={loadBookings}
+        >
+          Check payment status
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="primary payment-button"
+          disabled={busy || processing}
+          onClick={() => payBooking(booking)}
+        >
+          {labels[status] || "Accept & Pay Now"}
+        </button>
+      )}
+
+      {current?.message && (
+        <div
+          className={"payment-feedback payment-feedback-" + status}
+          role={status === "error" ? "alert" : "status"}
+          aria-live="polite"
+        >
+          {current.message}
+        </div>
+      )}
+
+      {!pending && !processing && (
+        <small className="payment-security-label">
+          Secure checkout powered by Razorpay
+        </small>
+      )}
+    </div>
+  );
+}
+
+// =========================================================
+// MY BOOKINGS
+// =========================================================
+
+export default function MyBookings({
+  bookings,
+  setPage,
+  rupees,
+  busy,
+  payBooking,
+  paymentState,
+  reviewBooking,
+  api,
+  loadBookings,
+  setError,
+  trackingId,
+  setTrackingId,
+}) {
+  const tracked = bookings.find((booking) => booking.id === trackingId);
+
+  const [downloadingId, setDownloadingId] = React.useState(null);
+
+  const receiptLock = React.useRef(false);
+
+  async function handleReceipt(booking) {
+    if (receiptLock.current) return;
+
+    receiptLock.current = true;
+
+    setDownloadingId(booking.id);
+
+    try {
+      await downloadReceipt(booking);
+    } catch (error) {
+      setError(error.message || "Could not download receipt.");
+    } finally {
+      receiptLock.current = false;
+
+      setDownloadingId(null);
+    }
+  }
+
+  async function cancelBooking(booking) {
+    if (busy) return;
+
+    try {
+      await api(`bookings/${booking.id}/cancel/`, {});
+
+      await loadBookings();
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+
+  return (
+    <section className="booking-page">
+      <div className="section-label">YOUR ACCOUNT</div>
+
+      {tracked ? (
+        <button
+          type="button"
+          className="outline"
+          disabled={busy}
+          onClick={() => setTrackingId(null)}
+        >
+          Back to my bookings
+        </button>
+      ) : (
+        <>
+          <h1>My bookings</h1>
+
+          <p className="muted">
+            Track your service requests, schedules and payments.
+          </p>
+        </>
+      )}
+
+      {!bookings.length ? (
+        <div className="empty">
+          No bookings yet.
+          <button
+            type="button"
+            className="primary"
+            onClick={() => setPage("home")}
+          >
+            Explore services
+          </button>
+        </div>
+      ) : (
+        (tracked ? [tracked] : bookings).map((booking) => (
+          <article className="booking-row" key={booking.id}>
+            <div>
+              <small>
+                {bookingReference(booking)}
+
+                {orderReference(booking) && (
+                  <>
+                    {" · "}
+                    {orderReference(booking)}
+                  </>
+                )}
+              </small>
+
+              <h3>{booking.service_name}</h3>
+
+              <p>
+                {booking.scheduled_date}
+                {" · "}
+                {String(booking.scheduled_time ?? "").slice(0, 5)}
+                {" · "}
+                {booking.address}
+              </p>
+            </div>
+
+            <div>
+              <span className={"status " + booking.status.toLowerCase()}>
+                {booking.status.replaceAll("_", " ")}
+              </span>
+
+              <strong>{rupees(booking.price)}</strong>
+
+              {!tracked && (
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setTrackingId(booking.id);
+
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  Track booking
+                </button>
+              )}
+
+              <PaymentAction
+                booking={booking}
+                busy={busy}
+                paymentState={paymentState}
+                payBooking={payBooking}
+                loadBookings={loadBookings}
+              />
+
+              {["PAID", "COMPLETED"].includes(booking.status) && (
+                <>
+                  <div className="payment-summary">
+                    <strong>{paymentLabel(booking)}</strong>
+
+                    {booking.receipt?.is_test_payment && (
+                      <small>No real money was charged.</small>
+                    )}
+
+                    {booking.status === "PAID" && (
+                      <small>Provider settlement pending</small>
+                    )}
+                  </div>
+
+                  {booking.rating ? (
+                    <small>Rating: {booking.rating}/5</small>
+                  ) : (
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={busy}
+                      onClick={() => reviewBooking(booking)}
+                    >
+                      Rate service
+                    </button>
+                  )}
+
+                  {hasReceipt(booking) && (
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={busy || downloadingId !== null}
+                      onClick={() => handleReceipt(booking)}
+                    >
+                      {downloadingId === booking.id
+                        ? "Preparing receipt..."
+                        : "Download Receipt (PDF)"}
+                    </button>
+                  )}
+                </>
+              )}
+
+              {booking.status === "PENDING" && (
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => cancelBooking(booking)}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </article>
+        ))
+      )}
+
+      {tracked && (
+        <BookingTracking booking={tracked} refresh={loadBookings} busy={busy} />
+      )}
+    </section>
+  );
+}
+
+
+========== ../frontend/src/customer/CustomerPortal.jsx ==========
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import { useDispatch, useSelector } from "react-redux";
+import useRazorpayPayment from "./hooks/useRazorpayPayment";
+
+import { actions } from "./redux/customerSlice";
+import api from "./customerApi";
+
+import MyBookings from "./pages/MyBookings";
+import ServiceAddress from "./components/ServiceAddress";
+import CartPage from "./pages/CartPage";
+import ServiceSlotPicker, { dateInIndia } from "./pages/ServiceSlotPicker";
+import BrowseServices from "./pages/BrowseServices";
+
+import CustomerFooter from "./components/CustomerFooter";
+import CustomerNavbar from "./components/CustomerNavbar";
+import OtpVerification from "../shared/OtpVerification";
+
+import "./styles/customer.css";
+import "./styles/homepage.css";
+
+// =========================================================
+// CUSTOMER PORTAL CONFIGURATION
+// =========================================================
+
+const rupees = (value) => "₹" + Number(value).toLocaleString("en-IN");
+
+const CART_STORAGE = "ontract-customer-cart-v1";
+const CHECKOUT_STORAGE = "ontract-customer-checkout-v1";
+const MAX_CART_ITEMS = 10;
+
+// =========================================================
+// NAVIGATION HELPERS
+// =========================================================
+
+function pageFromUrl() {
+  const path = window.location.pathname.replace(/\/+$/, "");
+
+  if (path === "/my-bookings") return "bookings";
+  if (path === "/cart") return "cart";
+
+  return "home";
+}
+
+// =========================================================
+// CART STORAGE HELPERS
+// =========================================================
+
+function readCart() {
+  try {
+    const ids = JSON.parse(sessionStorage.getItem(CART_STORAGE) || "[]");
+
+    return Array.isArray(ids)
+      ? [
+          ...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0)),
+        ].slice(0, MAX_CART_ITEMS)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function readCheckout() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CHECKOUT_STORAGE) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionValue(key, value) {
+  try {
+    if (value === null) {
+      sessionStorage.removeItem(key);
+    } else {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    // Browsing without session storage still works.
+  }
+}
+
+// =========================================================
+// CUSTOMER PORTAL
+// =========================================================
+
+export default function CustomerPortal() {
+  const dispatch = useDispatch();
+
+  // =======================================================
+  // REDUX STATE
+  // =======================================================
+
+  const user = useSelector((state) => state.customer.user);
+
+  const categories = useSelector((state) => state.customer.categories);
+
+  const services = useSelector((state) => state.customer.services);
+
+  const banners = useSelector((state) => state.customer.banners);
+
+  const bookings = useSelector((state) => state.customer.bookings);
+
+  const setUser = useCallback(
+    (value) => dispatch(actions.setUser(value)),
+    [dispatch],
+  );
+
+  const setBookings = useCallback(
+    (value) => dispatch(actions.setBookings(value)),
+    [dispatch],
+  );
+
+  // =======================================================
+  // CUSTOMER UI STATE
+  // =======================================================
+
+  const [category, setCategory] = useState(0);
+  const [search, setSearch] = useState("");
+
+  const [page, setCurrentPage] = useState(pageFromUrl);
+
+  const [selected, setSelected] = useState(null);
+  const [auth, setAuth] = useState(null);
+  const [otpChallenge, setOtpChallenge] = useState(null);
+
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [operationBusy, setBusy] = useState(false);
+
+  const { payBooking, paymentState, paymentBusy } = useRazorpayPayment({
+    user,
+    setBookings,
+    setError,
+    setNotice,
+  });
+
+  const busy = operationBusy || paymentBusy;
+  const [loading, setLoading] = useState(true);
+
+  const [sessionLoading, setSessionLoading] = useState(true);
+
+  const [catalogError, setCatalogError] = useState("");
+
+  const [trackingId, setTrackingId] = useState(null);
+  useEffect(() => {
+    if (page !== "bookings" || !user) setTrackingId(null);
+  }, [page, user]);
+  const [bookingListState, setBookingListState] = useState("loading");
+
+  // =======================================================
+  // SERVICE SLOT STATE
+  // =======================================================
+
+  const [singleSlot, setSingleSlot] = useState({
+    date: dateInIndia(),
+    time: "",
+  });
+
+  // =======================================================
+  // CART STATE
+  // =======================================================
+
+  const [cartIds, setCartIds] = useState(readCart);
+
+  const checkoutRef = useRef(readCheckout());
+  const checkoutLock = useRef(false);
+
+  const bookingRequestId = useRef(0);
+  const catalogRequestId = useRef(0);
+
+  const pendingBookings = useRef(false);
+  const dialogRef = useRef(null);
+
+  const cartItems = useMemo(
+    () =>
+      cartIds
+        .map((id) => services.find((service) => service.id === id))
+        .filter(Boolean),
+    [cartIds, services],
+  );
+
+  useEffect(() => {
+    saveSessionValue(CART_STORAGE, cartIds);
+  }, [cartIds]);
+
+  // =======================================================
+  // CUSTOMER NAVIGATION
+  // =======================================================
+
+  const setPage = useCallback((nextPage) => {
+    const path =
+      nextPage === "bookings"
+        ? "/my-bookings"
+        : nextPage === "cart"
+          ? "/cart"
+          : "/";
+
+    if (window.location.pathname !== path) {
+      window.history.pushState(null, "", path);
+    }
+
+    if (nextPage === "bookings") {
+      setBookingListState("loading");
+    }
+
+    setCurrentPage(nextPage);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "auto",
+    });
+  }, []);
+
+  useEffect(() => {
+    function handleBackForward() {
+      const nextPage = pageFromUrl();
+
+      if (nextPage !== page) {
+        if (nextPage === "bookings") {
+          setBookingListState("loading");
+        }
+
+        setCurrentPage(nextPage);
+      }
+    }
+
+    window.addEventListener("popstate", handleBackForward);
+
+    return () => {
+      window.removeEventListener("popstate", handleBackForward);
+    };
+  }, [page]);
+
+  // =======================================================
+  // LOAD DYNAMIC CUSTOMER CATALOG
+  // =======================================================
+
+  const loadCatalog = useCallback(async () => {
+    const requestId = ++catalogRequestId.current;
+
+    setLoading(true);
+    setCatalogError("");
+
+    try {
+      const [categoryData, serviceData, bannerData] = await Promise.all([
+        api("categories/"),
+
+        api("services/"),
+
+        api("homepage/banners/").catch((bannerError) => {
+          console.warn("Unable to load homepage banners", bannerError.message);
+
+          return [];
+        }),
+      ]);
+
+      if (requestId !== catalogRequestId.current) {
+        return;
+      }
+
+      dispatch(actions.setCategories(categoryData));
+
+      dispatch(actions.setServices(serviceData));
+
+      dispatch(actions.setBanners(Array.isArray(bannerData) ? bannerData : []));
+    } catch (requestError) {
+      if (requestId === catalogRequestId.current) {
+        setCatalogError(requestError.message);
+      }
+    } finally {
+      if (requestId === catalogRequestId.current) {
+        setLoading(false);
+      }
+    }
+  }, [dispatch]);
+
+  useEffect(() => {
+    loadCatalog();
+
+    return () => {
+      catalogRequestId.current += 1;
+    };
+  }, [loadCatalog]);
+
+  // =======================================================
+  // RESTORE CUSTOMER SESSION
+  // =======================================================
+
+  useEffect(() => {
+    let active = true;
+
+    async function restoreSession() {
+      try {
+        const result = await api("session/");
+
+        if (active) {
+          setUser(result.user || null);
+        }
+      } catch (requestError) {
+        if (active) {
+          setUser(null);
+          setBookings([]);
+          setError(requestError.message);
+        }
+      } finally {
+        if (active) {
+          setSessionLoading(false);
+        }
+      }
+    }
+
+    restoreSession();
+
+    return () => {
+      active = false;
+    };
+  }, [setUser, setBookings]);
+
+  // =======================================================
+  // CUSTOMER BOOKING HISTORY
+  // =======================================================
+
+  const refreshBookings = useCallback(async () => {
+    if (!user) return;
+
+    const requestId = ++bookingRequestId.current;
+
+    setBookingListState("loading");
+    setError("");
+
+    try {
+      const data = await api("bookings/");
+
+      if (requestId !== bookingRequestId.current) {
+        return;
+      }
+
+      setBookings(data);
+      setBookingListState("ready");
+    } catch (requestError) {
+      if (requestId === bookingRequestId.current) {
+        setError(requestError.message);
+        setBookingListState("error");
+      }
+    }
+  }, [user, setBookings]);
+
+  useEffect(() => {
+    if (page === "bookings" && user) {
+      refreshBookings();
+    }
+
+    return () => {
+      bookingRequestId.current += 1;
+    };
+  }, [page, user, refreshBookings]);
+
+  async function loadBookings() {
+    if (!user) {
+      pendingBookings.current = true;
+
+      setError("");
+      setAuth("login");
+
+      return;
+    }
+
+    if (page === "bookings") {
+      await refreshBookings();
+    } else {
+      setBookingListState("loading");
+      setPage("bookings");
+    }
+  }
+
+  function openBookings() {
+    if (sessionLoading || busy) return;
+
+    if (!user) {
+      pendingBookings.current = true;
+
+      setSelected(null);
+      setError("");
+      setAuth("login");
+
+      return;
+    }
+
+    loadBookings();
+  }
+
+  function openHome() {
+    setError("");
+    setPage("home");
+  }
+
+  function openLogin() {
+    if (sessionLoading || busy) return;
+
+    pendingBookings.current = false;
+
+    setSelected(null);
+    setError("");
+    setAuth("login");
+  }
+
+  // =======================================================
+  // ADD SERVICE TO CART
+  // =======================================================
+
+  function addToCart(service) {
+    if (busy || checkoutLock.current) return;
+
+    if (!service?.id) return;
+
+    if (cartIds.includes(service.id)) {
+      setNotice(service.name + " is already in your cart.");
+
+      return;
+    }
+
+    if (cartIds.length >= MAX_CART_ITEMS) {
+      setError("You can book up to 10 services at a time.");
+
+      return;
+    }
+
+    setError("");
+
+    setCartIds((ids) =>
+      ids.includes(service.id) || ids.length >= MAX_CART_ITEMS
+        ? ids
+        : [...ids, service.id],
+    );
+
+    setNotice(service.name + " added to your cart.");
+  }
+
+  // =======================================================
+  // REMOVE SERVICE FROM CART
+  // =======================================================
+
+  function removeFromCart(id) {
+    if (busy || checkoutLock.current) return;
+
+    setCartIds((ids) => ids.filter((item) => item !== id));
+
+    setError("");
+  }
+
+  function clearUnavailableServices() {
+    if (loading || catalogError || busy || checkoutLock.current) {
+      return;
+    }
+
+    setCartIds((ids) =>
+      ids.filter((id) => services.some((service) => service.id === id)),
+    );
+
+    setError("");
+  }
+
+  // =======================================================
+  // CLEAR CART
+  // =======================================================
+
+  function clearCart() {
+    setCartIds([]);
+
+    checkoutRef.current = null;
+
+    saveSessionValue(CART_STORAGE, null);
+    saveSessionValue(CHECKOUT_STORAGE, null);
+  }
+
+  // =======================================================
+  // OPEN SHOPPING CART
+  // =======================================================
+
+  function openCart() {
+    if (busy || checkoutLock.current) return;
+
+    setError("");
+    setNotice("");
+
+    setPage("cart");
+  }
+
+  // =======================================================
+  // MULTIPLE SERVICE CART CHECKOUT
+  // =======================================================
+
+  async function submitCart(event) {
+    event.preventDefault();
+
+    if (checkoutLock.current || busy || sessionLoading || loading) {
+      return;
+    }
+
+    if (!user) {
+      pendingBookings.current = false;
+
+      setSelected(null);
+      setError("");
+      setAuth("login");
+
+      return;
+    }
+
+    if (catalogError) {
+      setError("Unable to verify the service catalog. Please retry.");
+
+      return;
+    }
+
+    if (!cartItems.length || cartItems.length !== cartIds.length) {
+      setError("Remove unavailable services and try again.");
+
+      return;
+    }
+
+    const form = new FormData(event.currentTarget);
+
+    const data = {
+      address: String(form.get("address") || "").trim(),
+
+      phone: String(form.get("phone") || ""),
+
+      items: cartItems.map((service) => ({
+        service: service.id,
+
+        scheduled_date: String(form.get("date-" + service.id) || ""),
+
+        scheduled_time: String(form.get("time-" + service.id) || ""),
+
+        expected_price: String(service.price),
+      })),
+    };
+
+    if (data.address.length < 10 || data.address.length > 300) {
+      setError("Enter a valid service address.");
+
+      return;
+    }
+
+    if (!/^[0-9]{10}$/.test(data.phone)) {
+      setError("Enter a valid 10 digit mobile number.");
+
+      return;
+    }
+
+    if (
+      data.items.some((item) => !item.scheduled_date || !item.scheduled_time)
+    ) {
+      setError("Choose an available date and time for every service.");
+
+      return;
+    }
+
+    checkoutLock.current = true;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      // Retain the same request ID when retrying
+      // an identical checkout request.
+
+      if (!window.crypto?.subtle || !window.crypto?.randomUUID) {
+        throw new Error("Secure checkout requires HTTPS or localhost.");
+      }
+
+      const bytes = new TextEncoder().encode(JSON.stringify([user.id, data]));
+
+      const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+
+      const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+
+      if (
+        checkoutRef.current?.fingerprint !== fingerprint ||
+        !checkoutRef.current?.request_id
+      ) {
+        checkoutRef.current = {
+          fingerprint,
+          request_id: window.crypto.randomUUID(),
+        };
+
+        saveSessionValue(CHECKOUT_STORAGE, checkoutRef.current);
+      }
+
+      const result = await api("bookings/cart/", {
+        ...data,
+
+        request_id: checkoutRef.current.request_id,
+      });
+
+      clearCart();
+
+      await loadBookings();
+
+      setNotice(
+        result.order_reference +
+          " created: " +
+          result.booking_ids.length +
+          " service booking(s). " +
+          "Awaiting admin confirmation.",
+      );
+    } catch (requestError) {
+      setError(
+        requestError.message ||
+          "Could not book services. Check My bookings before submitting different details.",
+      );
+    } finally {
+      checkoutLock.current = false;
+
+      setBusy(false);
+    }
+  }
+
+  // =======================================================
+  // SINGLE SERVICE BOOKING SELECTION
+  // =======================================================
+
+  function choose(service) {
+    if (sessionLoading || busy || checkoutLock.current) {
+      return;
+    }
+
+    pendingBookings.current = false;
+
+    setSingleSlot({
+      date: dateInIndia(),
+      time: "",
+    });
+
+    setSelected(service);
+
+    setError("");
+    setNotice("");
+
+    if (!user) {
+      setAuth("login");
+    }
+  }
+
+  // =======================================================
+  // CLOSE CUSTOMER DIALOG
+  // =======================================================
+
+  function closeDialog() {
+    if (busy) return;
+
+    pendingBookings.current = false;
+
+    setAuth(null);
+    setSelected(null);
+    setError("");
+  }
+
+  // =======================================================
+  // DIALOG ACCESSIBILITY AND KEYBOARD MANAGEMENT
+  // =======================================================
+
+  const dialogOpen = Boolean(auth || (selected && user));
+
+  useEffect(() => {
+    if (!dialogOpen) return;
+
+    const previousFocus = document.activeElement;
+
+    const previousOverflow = document.body.style.overflow;
+
+    document.body.style.overflow = "hidden";
+
+    const dialog = dialogRef.current;
+
+    dialog?.querySelector("input")?.focus();
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape" && !busy) {
+        pendingBookings.current = false;
+
+        setAuth(null);
+        setSelected(null);
+        setError("");
+
+        return;
+      }
+
+      if (event.key !== "Tab" || !dialog) {
+        return;
+      }
+
+      const elements = Array.from(
+        dialog.querySelectorAll(
+          "button:not(:disabled), " +
+            "input:not(:disabled), " +
+            "select:not(:disabled), " +
+            "textarea:not(:disabled), " +
+            "a[href]",
+        ),
+      ).filter((element) => element.getClientRects().length > 0);
+
+      const first = elements[0];
+
+      const last = elements[elements.length - 1];
+
+      if (!first || !last) return;
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+
+      document.removeEventListener("keydown", handleKeyDown);
+
+      if (previousFocus?.isConnected) {
+        previousFocus.focus();
+      }
+    };
+  }, [dialogOpen, busy]);
+
+  // =======================================================
+  // CUSTOMER AUTHENTICATION
+  // =======================================================
+
+  async function submitAuth(event) {
+    event.preventDefault();
+
+    if (busy || sessionLoading) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      const data = Object.fromEntries(new FormData(event.currentTarget));
+
+      const endpoint = auth === "register" ? "register/" : "login/";
+
+      const result = await api(endpoint, data);
+
+      if (result.challengeId) {
+        setOtpChallenge(result);
+        setAuth("otp");
+        return;
+      }
+
+      setUser(result.user);
+      setAuth(null);
+
+      setNotice("Welcome, " + result.user.name + "!");
+
+      if (pendingBookings.current) {
+        pendingBookings.current = false;
+
+        setBookingListState("loading");
+
+        setPage("bookings");
+      }
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyOtp(event) {
+    event.preventDefault();
+    if (busy || !otpChallenge) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = new FormData(event.currentTarget);
+      const result = await api("otp/verify/", {
+        challengeId: otpChallenge.challengeId,
+        otp: data.get("otp"),
+      });
+      setUser(result.user);
+      setOtpChallenge(null);
+      setAuth(null);
+      setNotice("Welcome, " + result.user.name + "!");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendOtp() {
+    if (busy || !otpChallenge) return;
+    setBusy(true);
+    setError("");
+    try {
+      setOtpChallenge(
+        await api("otp/resend/", {
+          challengeId: otpChallenge.challengeId,
+        }),
+      );
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelOtp() {
+    setOtpChallenge(null);
+    setAuth("login");
+    setError("");
+  }
+
+  // =======================================================
+  // SINGLE SERVICE BOOKING CREATION
+  // =======================================================
+
+  async function submitBooking(event) {
+    event.preventDefault();
+
+    if (!selected || !user || busy || checkoutLock.current) {
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+
+    try {
+      const data = Object.fromEntries(new FormData(event.currentTarget));
+
+      if (!data.scheduled_date || !data.scheduled_time) {
+        throw new Error("Choose an available service slot.");
+      }
+
+      const booking = await api("bookings/", {
+        ...data,
+        service: selected.id,
+      });
+
+      setSelected(null);
+
+      await loadBookings();
+
+      const reference =
+        booking.booking_reference ||
+        "ON-" + String(booking.id).padStart(5, "0");
+
+      setNotice(
+        "Booking request saved: " +
+          reference +
+          ". Awaiting admin confirmation.",
+      );
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // =======================================================
+  // EXISTING DEMO PAYMENT FLOW
+  // =======================================================
+
+  // =======================================================
+  // CUSTOMER REVIEW FLOW
+  // =======================================================
+
+  async function reviewBooking(booking) {
+    if (busy) return;
+
+    const rating = window.prompt("Rate this service from 1 to 5");
+
+    if (rating === null) return;
+
+    if (!/^[1-5]$/.test(rating)) {
+      setError("Enter a rating from 1 to 5.");
+
+      return;
+    }
+
+    const comment = window.prompt("Optional feedback (up to 500 characters)");
+
+    if (comment === null) return;
+
+    if (comment.length > 500) {
+      setError("Feedback cannot exceed 500 characters.");
+
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+
+    try {
+      await api("bookings/" + booking.id + "/review/", {
+        rating: Number(rating),
+        comment,
+      });
+
+      await loadBookings();
+
+      setNotice("Thank you for your feedback.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // =======================================================
+  // SERVICE SEARCH AND CATEGORY FILTERING
+  // =======================================================
+
+  const visible = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    return services.filter((service) => {
+      const categoryMatches = !category || service.category?.id === category;
+
+      const searchableText = [
+        service.name,
+        service.description,
+        service.category?.name,
+        service.specifications,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      return categoryMatches && searchableText.includes(query);
+    });
+  }, [services, category, search]);
+
+  // =======================================================
+  // CUSTOMER PORTAL RENDERING
+  // =======================================================
+
+  return (
+    <>
+      <CustomerNavbar
+        user={user}
+        setPage={setPage}
+        setError={setError}
+        loadBookings={openBookings}
+        setAuth={setAuth}
+        api={api}
+        setUser={setUser}
+        setBookings={setBookings}
+        setSelected={setSelected}
+        search={search}
+        setSearch={setSearch}
+        page={page}
+        cartCount={cartIds.length}
+        openCart={openCart}
+        clearCart={clearCart}
+        busy={busy || sessionLoading}
+      />
+
+      <main>
+        {/* CUSTOMER NOTIFICATIONS */}
+
+        {notice && (
+          <div className="notice" role="status">
+            {notice}
+
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setNotice("")}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {/* CUSTOMER ERROR MESSAGES */}
+
+        {error && !dialogOpen && (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        )}
+
+        {/* CUSTOMER HOMEPAGE */}
+
+        {page === "home" ? (
+          <BrowseServices
+            search={search}
+            setSearch={setSearch}
+            category={category}
+            setCategory={setCategory}
+            categories={categories}
+            banners={banners}
+            services={services}
+            visible={visible}
+            loading={loading}
+            rupees={rupees}
+            choose={choose}
+            catalogError={catalogError}
+            onRetry={loadCatalog}
+            addToCart={addToCart}
+            cartIds={cartIds}
+          />
+        ) : page === "cart" ? (
+          <>
+            {/* SHOPPING CART */}
+
+            {catalogError ? (
+              <section className="booking-page">
+                <h1>Your cart</h1>
+
+                <p role="alert">Could not load the service catalog.</p>
+
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={loadCatalog}
+                  disabled={loading}
+                >
+                  Retry
+                </button>
+              </section>
+            ) : (
+              <CartPage
+                items={cartItems}
+                unavailable={loading ? 0 : cartIds.length - cartItems.length}
+                loading={loading || sessionLoading}
+                user={user}
+                rupees={rupees}
+                busy={busy}
+                remove={removeFromCart}
+                clearUnavailable={clearUnavailableServices}
+                continueShopping={openHome}
+                signIn={openLogin}
+                submit={submitCart}
+              />
+            )}
+          </>
+        ) : sessionLoading ? (
+          <section className="booking-page">
+            <h1>My bookings</h1>
+
+            <p role="status">Restoring your session…</p>
+          </section>
+        ) : !user ? (
+          <section className="booking-page">
+            <h1>My bookings</h1>
+
+            <p>Please sign in to view your bookings.</p>
+
+            <button type="button" className="primary" onClick={openBookings}>
+              Sign in
+            </button>
+          </section>
+        ) : bookingListState === "loading" ? (
+          <section className="booking-page">
+            <h1>My bookings</h1>
+
+            <p role="status">Loading your bookings…</p>
+          </section>
+        ) : bookingListState === "error" ? (
+          <section className="booking-page">
+            <h1>My bookings</h1>
+
+            <p>Could not load your bookings.</p>
+
+            <button type="button" className="primary" onClick={loadBookings}>
+              Retry
+            </button>
+          </section>
+        ) : (
+          <MyBookings
+            trackingId={trackingId}
+            setTrackingId={setTrackingId}
+            bookings={bookings}
+            setPage={setPage}
+            rupees={rupees}
+            busy={busy}
+            payBooking={payBooking}
+            paymentState={paymentState}
+            reviewBooking={reviewBooking}
+            api={api}
+            loadBookings={loadBookings}
+            setError={setError}
+          />
+        )}
+      </main>
+
+      {/* CUSTOMER FOOTER */}
+
+      <CustomerFooter
+        user={user}
+        onExplore={openHome}
+        onBookings={openBookings}
+        onSignIn={openLogin}
+      />
+
+      {/* CUSTOMER AUTHENTICATION AND BOOKING DIALOG */}
+
+      {dialogOpen && (
+        <div className="overlay">
+          <div
+            ref={dialogRef}
+            className="dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="customer-dialog-title"
+          >
+            <button
+              type="button"
+              className="close"
+              aria-label="Close dialog"
+              disabled={busy}
+              onClick={closeDialog}
+            >
+              ×
+            </button>
+
+            {auth ? (
+              <>
+                {auth === "otp" ? (
+                  <OtpVerification
+                    challenge={otpChallenge}
+                    verify={verifyOtp}
+                    resend={resendOtp}
+                    cancel={cancelOtp}
+                    error={error}
+                    busy={busy}
+                  />
+                ) : (
+                  <>
+                    {/* LOGIN AND REGISTRATION */}
+
+                    <div className="section-label">WELCOME TO ONTRACT</div>
+
+                    <h2 id="customer-dialog-title">
+                      {auth === "login" ? "Sign in" : "Create your account"}
+                    </h2>
+
+                    <p className="muted">Book and manage home services.</p>
+
+                    <form onSubmit={submitAuth}>
+                      {auth === "register" && (
+                        <label>
+                          Full name
+                          <input
+                            name="name"
+                            autoComplete="name"
+                            required
+                            maxLength={150}
+                          />
+                        </label>
+                      )}
+
+                      <label>
+                        {auth === "register" ? "Email" : "Username or email"}
+                        <input
+                          name={auth === "register" ? "email" : "username"}
+                          type={auth === "register" ? "email" : "text"}
+                          placeholder={
+                            auth === "register" ? "Email" : "Username or email"
+                          }
+                          autoComplete={
+                            auth === "register" ? "email" : "username"
+                          }
+                          required
+                        />
+                      </label>
+
+                      <label>
+                        Password
+                        <input
+                          name="password"
+                          type="password"
+                          autoComplete={
+                            auth === "register"
+                              ? "new-password"
+                              : "current-password"
+                          }
+                          required
+                          minLength={auth === "register" ? 8 : 1}
+                        />
+                      </label>
+
+                      {error && (
+                        <p className="error" role="alert">
+                          {error}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        className="primary"
+                        disabled={busy || sessionLoading}
+                      >
+                        {busy
+                          ? "Please wait…"
+                          : auth === "login"
+                            ? "Sign in"
+                            : "Create account"}
+                      </button>
+                    </form>
+
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => {
+                        setAuth(auth === "login" ? "register" : "login");
+
+                        setError("");
+                      }}
+                    >
+                      {auth === "login"
+                        ? "New customer? Register"
+                        : "Already registered? Sign in"}
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                {/* SINGLE SERVICE BOOKING */}
+
+                <div className="section-label">SCHEDULE YOUR SERVICE</div>
+
+                <h2 id="customer-dialog-title">{selected.name}</h2>
+
+                <p className="muted">
+                  {rupees(selected.price)}
+                  {" · "}
+                  {selected.duration_minutes}
+                  {" min"}
+                </p>
+
+                <form onSubmit={submitBooking}>
+                  {/* DYNAMIC SERVICE AVAILABILITY */}
+
+                  <ServiceSlotPicker
+                    key={selected.id}
+                    service={selected}
+                    value={singleSlot}
+                    onChange={setSingleSlot}
+                    busy={busy}
+                    dateName="scheduled_date"
+                    timeName="scheduled_time"
+                  />
+
+                  <ServiceAddress saved={user?.saved_address} busy={busy} />
+
+                  <label>
+                    Mobile number
+                    <input
+                      name="phone"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
+                      title="10 digit mobile number"
+                      required
+                    />
+                  </label>
+
+                  {error && (
+                    <p className="error" role="alert">
+                      {error}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="primary"
+                    disabled={busy || !singleSlot.date || !singleSlot.time}
+                  >
+                    {busy
+                      ? "Saving…"
+                      : "Request booking · " + rupees(selected.price)}
+                  </button>
+                </form>
+
+                <small>
+                  Admin will assign a contractor. Payment is collected securely
+                  after service completion.
+                </small>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+

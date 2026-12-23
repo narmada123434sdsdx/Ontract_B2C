@@ -22,6 +22,26 @@ class CategorySelectionSerializer(serializers.Serializer):
         return list({c.pk: c for c in values}.values())
 
 
+class ContractorProfileUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150, trim_whitespace=True)
+    phone = serializers.RegexField(r"^[0-9+() -]{7,15}$")
+
+
+class ContractorBankDetailsSerializer(serializers.Serializer):
+    beneficiary_name = serializers.CharField(max_length=150, trim_whitespace=True)
+    account_number = serializers.RegexField(r"^[0-9]{9,18}$", trim_whitespace=True, write_only=True)
+    ifsc = serializers.RegexField(r"^[A-Za-z]{4}0[A-Za-z0-9]{6}$", trim_whitespace=True)
+    terms_accepted = serializers.BooleanField()
+
+    def validate_ifsc(self, value):
+        return value.upper()
+
+    def validate_terms_accepted(self, value):
+        if not value:
+            raise serializers.ValidationError("Accept Razorpay's linked account terms to continue.")
+        return value
+
+
 class AssignmentSerializer(serializers.Serializer):
     contractor_id = serializers.IntegerField(
         min_value=1,

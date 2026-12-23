@@ -59,13 +59,21 @@ def settlement_for_booking(booking):
     ).first()
 
 
-def create_settlement(booking):
+def create_settlement(
+    booking,
+    *,
+    mode="DEMO",
+    payout_reference="",
+    settled_by=None,
+):
     return ProviderSettlement.objects.create(
         booking=booking,
         contractor_id=booking.contractor_id,
         amount=booking.provider_amount,
         commission=booking.commission_amount,
-        mode="DEMO",
+        mode=mode,
+        payout_reference=payout_reference,
+        settled_by=settled_by,
     )
 
 

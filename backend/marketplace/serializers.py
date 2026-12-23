@@ -270,6 +270,25 @@ class BookingSerializer(serializers.ModelSerializer):
 
     receipt = serializers.SerializerMethodField()
 
+    complaint = serializers.SerializerMethodField()
+
+    def get_complaint(self, booking):
+        complaint = getattr(booking, "complaint", None)
+        if complaint is None:
+            return None
+        photos = []
+        for photo in complaint.photos.all():
+            photos.append(f"/api/complaints/photos/{photo.pk}/")
+        return {
+            "id": complaint.pk,
+            "description": complaint.description,
+            "status": complaint.status,
+            "admin_note": complaint.admin_note,
+            "photos": photos,
+            "created_at": complaint.created_at.isoformat(),
+            "updated_at": complaint.updated_at.isoformat(),
+        }
+
     phone = serializers.RegexField(
         r"^[0-9]{10}$"
     )
@@ -436,6 +455,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "settlement_status",
             "rating",
             "receipt",
+            "complaint",
         ]
 
         read_only_fields = [

@@ -20,6 +20,8 @@ export default function LocationSelector({ location = "", onLocationChange, disa
 
     if (disabled || nextLocation.length < 10) return;
     setError("");
+    if (onSignIn) return onSignIn();
+
     try {
       await onLocationChange(nextLocation);
       setIsOpen(false);
@@ -44,7 +46,6 @@ export default function LocationSelector({ location = "", onLocationChange, disa
         aria-expanded={isOpen}
         aria-controls={panelId}
         onClick={() => {
-          if (onSignIn) return onSignIn();
           if (isOpen) {
             setIsOpen(false);
           } else {
@@ -107,7 +108,7 @@ export default function LocationSelector({ location = "", onLocationChange, disa
             />
 
             <button type="submit" className="primary" disabled={disabled || draft.trim().length < 10}>
-              {disabled ? "Saving..." : "Save address"}
+              {disabled && !onSignIn ? "Saving..." : "Save address"}
             </button>
           </form>
 

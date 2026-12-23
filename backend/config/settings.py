@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 from marketplace import constants
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
@@ -137,6 +138,8 @@ RAZORPAY_ENABLED = os.getenv(
     "RAZORPAY_ENABLED", "false"
 ).strip().lower() in ("true", "1", "yes")
 
+PAYOUT_PROVIDER = os.getenv("PAYOUT_PROVIDER", "razorpay").strip().lower()
+
 RAZORPAY_KEY_ID = os.getenv(
     "RAZORPAY_KEY_ID", ""
 ).strip()
@@ -167,6 +170,12 @@ if PAYMENT_GATEWAY != "razorpay":
     raise ImproperlyConfigured(
         "Unsupported payment gateway."
     )
+
+if PAYOUT_PROVIDER not in {"razorpay", "mock"}:
+    raise ImproperlyConfigured("PAYOUT_PROVIDER must be razorpay or mock.")
+
+if PAYOUT_PROVIDER == "mock" and not DEBUG:
+    raise ImproperlyConfigured("PAYOUT_PROVIDER=mock is blocked when DJANGO_DEBUG is false.")
 
 if PAYMENT_MODE not in {"test", "live"}:
     raise ImproperlyConfigured(
@@ -220,3 +229,8 @@ if RAZORPAY_ENABLED:
         raise ImproperlyConfigured(
             "Live payments cannot run in debug mode."
         )
+
+
+# =========================================================
+# SHARED CACHE INFRASTRUCTURE
+# =========================================================

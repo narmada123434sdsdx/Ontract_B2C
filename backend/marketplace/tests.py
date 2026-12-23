@@ -308,7 +308,12 @@ class MarketplaceTests(TestCase):
         self.assertEqual(response.status_code, 405)
         self.assertFalse(User.objects.filter(username="bypass@example.com").exists())
 
-    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", LOGIN_EMAIL_ENABLED=False)
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        LOGIN_EMAIL_ENABLED=False,
+        DEMO_PAYMENTS_ENABLED=True,
+        RAZORPAY_ENABLED=False,
+    )
     def test_contractor_assignment_and_access(self):
         from django.core import mail
         from .serializers import CustomerBookingSerializer

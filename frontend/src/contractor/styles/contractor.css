@@ -101,3 +101,30 @@
 }
 .contractor-portal .job-details dt { color: #587267; font-weight: 400; }
 .contractor-portal .job-details dd { margin: 0; }
+.contractor-complaint-photos{display:grid;gap:6px;margin:8px 0}
+.contractor-complaint-photos>div{display:flex;flex-wrap:wrap;gap:7px}
+.contractor-complaint-photos img{width:74px;height:64px;object-fit:cover;border-radius:7px;border:1px solid #d9e2dc}
+.contractor-finance-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 20px}
+.contractor-finance-metrics article{display:grid;gap:6px;padding:14px;border:1px solid #dfe7e1;border-radius:12px;background:#fff}
+.contractor-finance-metrics small,.contractor-finance-metrics span{color:#66766d;font-size:12px}
+.contractor-finance-metrics strong{font-size:20px;color:#214c3e}
+@media(max-width:850px){.contractor-finance-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.contractor-finance-metrics{grid-template-columns:1fr}}
+.ad-notice{margin:12px 0;padding:12px 14px;border:1px solid #e7c987;background:#fff8e8;color:#6f5013;border-radius:9px}
+.finance-account-note{margin:16px 4px;color:#647168;font-size:13px;line-height:1.55}
+.contractor-profile-tabs{display:flex;gap:8px;margin:4px 0 16px;border-bottom:1px solid #dce6df}
+.contractor-profile-tabs button{padding:11px 15px;border:0;border-bottom:2px solid transparent;background:transparent;color:#607268;font-weight:600;cursor:pointer}
+.contractor-profile-tabs button.active{border-color:#287453;color:#205d43}
+.contractor-profile-form{display:grid;gap:14px;padding:20px;max-width:760px}
+.contractor-profile-form h2{margin:0 0 4px}
+.contractor-profile-form label{display:grid;gap:6px;color:#365747;font-weight:600}
+.contractor-profile-form input:not([type=checkbox]){width:100%;padding:11px 12px;border:1px solid #cfdcd3;border-radius:8px;background:white;color:#20382d}
+.contractor-profile-form label small{font-weight:400;color:#718078}
+.contractor-bank-status{display:grid;gap:5px;padding:13px;border-radius:10px;background:#f3f7f4;color:#315544}
+.contractor-bank-status small{color:#6b7a71}
+.contractor-bank-pending{padding:12px;border:1px solid #d8e5db;border-radius:10px;background:#f7fbf8;color:#42604d}
+.contractor-bank-consent{grid-template-columns:auto 1fr!important;align-items:start;font-weight:400!important;line-height:1.5}
+.contractor-profile-success{padding:10px 13px;border:1px solid #cde3d3;border-radius:9px;background:#f0f8f1;color:#275e3d}
+.contractor-finance-stage-tabs{display:flex;gap:7px;overflow-x:auto;padding:4px 14px 14px}
+.contractor-finance-stage-tabs button{white-space:nowrap;padding:8px 11px;border:1px solid #dbe5de;border-radius:999px;background:#fff;color:#557062;cursor:pointer}
+.contractor-finance-stage-tabs button.active{border-color:#276b4f;background:#eaf4ed;color:#205b42;font-weight:700}

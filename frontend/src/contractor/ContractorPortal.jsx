@@ -1,4 +1,6 @@
 import ContractorDashboard from "./pages/ContractorDashboard";
+import ContractorFinance from "./pages/ContractorFinance";
+import ContractorProfile from "./pages/ContractorProfile";
 import "./styles/contractor.css";
 import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
@@ -31,9 +33,11 @@ export default function ContractorPortal() {
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [filter, setFilter] = useState("ALL");
+    const [section, setSection] = useState("JOBS");
     const [categories, setCategories] = useState([]);
     const [submitted, setSubmitted] = useState(false);
     const [otpChallenge, setOtpChallenge] = useState(null);
+    const [finance, setFinance] = useState(null);
 
     const isSignup =
         window.location.pathname === "/contractor/signup";
@@ -44,7 +48,12 @@ export default function ContractorPortal() {
         setError("");
 
         try {
-            setJobs(await api("contractor/jobs/"));
+            const [financeSummary, jobRows] = await Promise.all([
+                api("contractor/finance/"),
+                api("contractor/jobs/"),
+            ]);
+            setJobs(jobRows);
+            setFinance(financeSummary);
         } catch (e) {
             setError(e.message);
         } finally {
@@ -291,6 +300,8 @@ export default function ContractorPortal() {
         <div className="ad-shell">
 
             <ContractorSidebar
+                section={section}
+                setSection={setSection}
                 filter={filter}
                 setFilter={setFilter}
             />
@@ -303,16 +314,23 @@ export default function ContractorPortal() {
                     logout={logout}
                 />
 
-                <ContractorDashboard
+                {section === "PROFILE" ? <ContractorProfile onRefresh={load} /> : section === "FINANCE" ? <ContractorFinance
+                    finance={finance}
+                    jobs={jobs}
+                    busy={busy}
+                    load={load}
+                /> : <ContractorDashboard
                     load={load}
                     busy={busy}
                     error={error}
                     jobs={jobs}
+                    canWork={finance?.can_work}
+                    finance={finance}
                     setFilter={setFilter}
                     filter={filter}
                     visible={visible}
                     action={action}
-                />
+                />}
 
             </div>
 

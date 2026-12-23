@@ -250,6 +250,17 @@ class Contractor(models.Model):
 
     phone = models.CharField(max_length=15)
 
+    # Created and activated through Razorpay Route onboarding.
+    razorpay_account_id = models.CharField(max_length=80, blank=True, default="", db_index=True)
+    razorpay_account_status = models.CharField(max_length=24, blank=True, default="NOT_LINKED")
+    razorpay_admin_approved = models.BooleanField(default=False)
+    payout_bank_last4 = models.CharField(max_length=4, blank=True, default="")
+    payout_bank_ifsc = models.CharField(max_length=11, blank=True, default="")
+    route_onboarding_key = models.UUIDField(null=True, blank=True, unique=True)
+    profile_review_status = models.CharField(max_length=16, default="APPROVED")
+    pending_profile_name = models.CharField(max_length=150, blank=True, default="")
+    pending_profile_phone = models.CharField(max_length=15, blank=True, default="")
+
     def __str__(self):
         return self.user.first_name or self.user.username
 
@@ -489,6 +500,44 @@ class BookingAssignment(models.Model):
 
 
 # =========================================================
+# CUSTOMER WORK COMPLAINT
+# =========================================================
+
+class BookingComplaint(models.Model):
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        SENT_TO_CONTRACTOR = "SENT_TO_CONTRACTOR", "Correction requested"
+        CORRECTION_SUBMITTED = "CORRECTION_SUBMITTED", "Correction submitted"
+        CLOSED = "CLOSED", "Closed by customer"
+
+    booking = models.OneToOneField(
+        Booking,
+        on_delete=models.PROTECT,
+        related_name="complaint",
+    )
+    description = models.TextField(max_length=2000)
+    status = models.CharField(
+        max_length=24,
+        choices=Status.choices,
+        default=Status.OPEN,
+    )
+    admin_note = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class BookingComplaintPhoto(models.Model):
+    complaint = models.ForeignKey(
+        BookingComplaint,
+        on_delete=models.PROTECT,
+        related_name="photos",
+    )
+    image = models.ImageField(upload_to="complaints/", max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+# =========================================================
 # CUSTOMER REVIEW
 # =========================================================
 
@@ -609,6 +658,26 @@ class ProviderSettlement(models.Model):
     mode = models.CharField(
         max_length=20,
         default="DEMO",
+    )
+
+    payout_reference = models.CharField(
+        max_length=80,
+        blank=True,
+        default="",
+    )
+
+    payout_batch_id = models.UUIDField(null=True, blank=True, db_index=True)
+    transfer_status = models.CharField(max_length=24, default="PENDING")
+    gateway_transfer_id = models.CharField(max_length=100, blank=True, default=None, unique=True, null=True)
+    transfer_error = models.CharField(max_length=240, blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    settled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="provider_settlements_recorded",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)

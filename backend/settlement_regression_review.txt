@@ -1,0 +1,1954 @@
+
+========== marketplace/tests.py ==========
+import json
+from datetime import timedelta
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase, override_settings
+from django.utils import timezone
+from .jwt_sessions import ACCESS_COOKIE, REFRESH_COOKIE, cookie_name
+from .models import Category, Service, Booking, Customer, AdminProfile, Contractor
+
+@override_settings(LOGIN_OTP_ENABLED=False)
+class MarketplaceTests(TestCase):
+    def setUp(self):
+        cat = Category.objects.create(name="Cleaning", icon="clean")
+        self.service = Service.objects.create(category=cat, name="Home clean", price=500, description="Home service")
+        self.client = Client(enforce_csrf_checks=True)
+        self.client.get("/api/session/")
+    def post(self, path, data, client=None):
+        c = client or self.client
+        return c.post(path, json.dumps(data), content_type="application/json", HTTP_X_CSRFTOKEN=c.cookies["csrftoken"].value)
+    @override_settings(LOGIN_EMAIL_ENABLED=False)
+    def test_login_identifiers(self):
+        for role, path in (("customer", "/api/login/"), ("contractor", "/api/contractor/login/"),
+                           ("admin", "/api/admin/login/")):
+            user = get_user_model().objects.create_user(
+                username=role + "User", email=role + "@example.com",
+                password="Example!Pass4589", is_staff=role == "admin",
+            )
+            if role == "customer":
+                Customer.objects.get_or_create(user=user)
+            elif role == "contractor":
+                Contractor.objects.create(user=user, category=self.service.category, phone="9876543210")
+            for key, value in (("username", user.username), ("username", user.email.upper()), ("email", user.email)):
+                with self.subTest(role=role, value=value):
+                    client = Client(enforce_csrf_checks=True)
+                    client.get("/api/session/")
+                    response = self.post(path, {key: value, "password": "Example!Pass4589"}, client)
+                    self.assertEqual(response.status_code, 200, response.content)
+
+    def create_available_contractor(self):
+        user = get_user_model().objects.create_user(
+            username="available-contractor@example.com",
+            email="available-contractor@example.com",
+        )
+        return Contractor.objects.create(
+            user=user,
+            category=self.service.category,
+            phone="9876543210",
+        )
+
+    def test_customer_saved_address(self):
+        address = "12 Garden Road, Hyderabad 500001"
+        self.assertEqual(self.post("/api/address/", {"address": address}).status_code, 401)
+        for email in ("home@example.com", "other@example.com"):
+            response = self.post("/api/register/", {"name":"Demo", "email":email, "password":"Useful!Pass4589"})
+            self.assertEqual(response.json()["user"]["saved_address"], "")
+            self.assertEqual(self.post("/api/address/", {"address":"short"}).status_code, 400)
+            self.assertEqual(self.post("/api/address/", {"address":"  " + address}).status_code, 200)
+            self.assertEqual(self.client.get("/api/session/").json()["user"]["saved_address"], address)
+            self.post("/api/logout/", {})
+
+    def test_customer_flow_and_ownership(self):
+        self.create_available_contractor()
+        self.assertEqual(self.client.get("/api/services/").status_code, 200)
+        self.assertEqual(self.client.get("/api/bookings/").status_code, 401)
+        self.assertEqual(self.post("/api/register/", {"name":"Demo","email":"demo@example.com","password":"Useful!Pass4589"}).status_code, 201)
+        date = (timezone.localdate()+timedelta(days=1)).isoformat()
+        data = {"service":self.service.pk,"scheduled_date":date,"scheduled_time":"10:00","address":"House 12, Hyderabad","phone":"9876543210","price":1,"status":"COMPLETED"}
+        r = self.post("/api/bookings/", data)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["price"], "500.00")
+        self.assertEqual(r.json()["status"], "PENDING")
+        self.assertEqual(r.json()["provider_amount"], "500.00")
+        pk = r.json()["id"]
+        self.assertEqual(len(self.client.get("/api/bookings/").json()), 1)
+        other = Client(enforce_csrf_checks=True)
+        other.get("/api/session/")
+        self.assertEqual(self.post("/api/register/", {"name":"Other","email":"other@example.com","password":"Useful!Pass4589"},other).status_code,201)
+        self.assertEqual(other.get("/api/bookings/").json(), [])
+        self.assertEqual(self.post(f"/api/bookings/{pk}/cancel/",{},other).status_code,404)
+        self.assertEqual(self.post(f"/api/bookings/{pk}/cancel/",{}).status_code,200)
+        self.assertEqual(Booking.objects.get(pk=pk).status,"CANCELLED")
+    def test_booking_price_commission_snapshot(self):
+        self.create_available_contractor()
+        self.service.commission_percent=20
+        self.service.specifications="Clean filter"
+        self.service.save()
+        self.assertEqual(self.post("/api/register/", {"name":"Demo","email":"demo@example.com","password":"Useful!Pass4589"}).status_code,201)
+        data={"service":self.service.pk,"scheduled_date":(timezone.localdate()+timedelta(days=1)).isoformat(),"scheduled_time":"10:00","address":"House 12, Hyderabad","phone":"9876543210","commission_amount":1}
+        r=self.post("/api/bookings/", data)
+        self.assertEqual(r.status_code,201,r.content)
+        self.assertEqual(r.json()["commission_amount"],"100.00")
+        self.assertEqual(r.json()["provider_amount"],"400.00")
+        self.service.price=1000
+        self.service.commission_percent=30
+        self.service.save()
+        booking=Booking.objects.get(pk=r.json()["id"])
+        self.assertEqual(booking.price,500)
+        self.assertEqual(booking.commission_amount,100)
+        self.assertEqual(booking.specifications,"Clean filter")
+    def test_csrf_and_invalid_data(self):
+        self.assertEqual(self.client.post("/api/register/",{},content_type="application/json").status_code,403)
+        self.assertEqual(self.post("/api/register/", {"name":"Demo","email":"demo@example.com","password":"Useful!Pass4589"}).status_code,201)
+        r=self.post("/api/bookings/", {"service":self.service.pk,"scheduled_date":"2000-01-01","scheduled_time":"10:00","address":"House 12, Hyderabad","phone":"9876543210"})
+        self.assertEqual(r.status_code,400)
+
+    def test_custom_admin_access_and_status(self):
+        from datetime import time
+        User = get_user_model()
+        customer = User.objects.create_user(username="customer@example.com", email="customer@example.com", password="Customer!4589")
+        User.objects.create_superuser(username="Narmada", password="Admin!Pass4589")
+        booking = Booking.objects.create(customer=Customer.objects.create(user=customer,full_name=customer.username,email=customer.email), service=self.service, price=500,
+            scheduled_date=timezone.localdate()+timedelta(days=1), scheduled_time=time(10),
+            address="House 12, Hyderabad", phone="9876543210")
+        self.assertEqual(self.client.get("/api/admin/overview/").status_code,401)
+        self.assertEqual(self.post("/api/login/", {"email": customer.email, "password": "Customer!4589"}).status_code, 200)
+        self.assertIsNone(self.client.get("/api/admin/session/").json()["user"])
+        for section in ("overview","bookings","customers","services","categories","admins"):
+            self.assertEqual(self.client.get("/api/admin/"+section+"/").status_code,401)
+        self.assertEqual(self.post("/api/admin/login/", {"username":"customer","password":"Customer!4589"}).status_code,403)
+        self.assertEqual(self.post("/api/admin/login/", {"username":"Narmada","password":"Admin!Pass4589"}).status_code,200)
+        self.assertEqual(self.client.get("/api/admin/overview/").json()["pending"],1)
+        self.assertTrue(AdminProfile.objects.filter(user__username="Narmada").exists())
+        self.assertTrue(Customer.objects.filter(user=customer).exists())
+        self.assertEqual(self.client.get("/api/admin/bookings/").json()[0]["customer_name"], customer.username)
+        path=f"/api/admin/bookings/{booking.pk}/status/"
+        self.assertEqual(self.post(path, {"status":"COMPLETED"}).status_code,400)
+        self.assertEqual(self.post(path, {"status":"CONFIRMED"}).status_code,200)
+        self.assertEqual(self.post(path, {"status":"COMPLETED"}).status_code,400)
+        self.assertEqual(self.client.get("/api/admin/overview/").json()["confirmed"],1)
+        cat=self.post("/api/admin/categories/", {"name":"Plumbing","icon":"P"})
+        self.assertEqual(cat.status_code,201)
+        service=self.post("/api/admin/services/", {"name":"Tap repair","category":cat.json()["id"],"price":"250.00","description":"Repair","duration_minutes":30,"active":True})
+        self.assertEqual(service.status_code,201,service.content)
+        self.assertEqual(self.post(f"/api/admin/services/{service.json()['id']}/", {"active":False}).status_code,200)
+        self.assertEqual(len(self.client.get("/api/services/").json()),1)
+
+    def test_public_admin_signup_endpoint_is_removed(self):
+        self.assertEqual(self.post("/api/admin/register/", {}).status_code, 404)
+
+    def test_signed_in_admin_can_create_another_admin(self):
+        User = get_user_model()
+        first_admin = User.objects.create_superuser(
+            username="first-admin",
+            email="first-admin@example.com",
+            password="Secure!First4589",
+        )
+        data = {
+            "name": "Second Admin",
+            "username": "second-admin",
+            "email": "second@example.com",
+            "password": "Secure!Second4589",
+        }
+
+        self.assertEqual(self.post("/api/admin/admins/", data).status_code, 401)
+        self.assertEqual(self.post("/api/admin/login/", {
+            "username": first_admin.username,
+            "password": "Secure!First4589",
+        }).status_code, 200)
+
+        csrfless_client = Client(enforce_csrf_checks=True)
+        csrfless_client.cookies.update(self.client.cookies)
+        csrfless = csrfless_client.post(
+            "/api/admin/admins/",
+            json.dumps({**data, "username": "csrf-bypass"}),
+            content_type="application/json",
+        )
+        self.assertEqual(csrfless.status_code, 403)
+        self.assertFalse(User.objects.filter(username="csrf-bypass").exists())
+
+        created = self.post("/api/admin/admins/", data)
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertNotIn("password", created.json())
+        second_admin = User.objects.get(username="second-admin")
+        self.assertTrue(second_admin.is_staff)
+        self.assertFalse(second_admin.is_superuser)
+        self.assertTrue(AdminProfile.objects.filter(user=second_admin).exists())
+
+        second_client = Client(enforce_csrf_checks=True)
+        second_client.get("/api/admin/session/")
+        login = self.post("/api/admin/login/", {
+            "username": second_admin.username,
+            "password": data["password"],
+        }, second_client)
+        self.assertEqual(login.status_code, 200, login.content)
+        self.assertTrue(
+            login.cookies[cookie_name("admin", "access")]["httponly"]
+        )
+        self.assertTrue(
+            login.cookies[cookie_name("admin", "refresh")]["httponly"]
+        )
+        self.assertEqual(second_client.get("/api/admin/overview/").status_code, 200)
+
+    def test_contractor_signup_requires_admin_approval(self):
+        from .models import Contractor, ContractorApplication
+
+        application_data = {
+            "name": "Pending Partner",
+            "email": "pending-partner@example.com",
+            "password": "Secure!Partner4589",
+            "phone": "9876543210",
+            "category": self.service.category_id,
+        }
+        no_csrf = Client(enforce_csrf_checks=True)
+        self.assertEqual(no_csrf.post(
+            "/api/contractor/register/",
+            json.dumps(application_data),
+            content_type="application/json",
+        ).status_code, 403)
+        self.assertEqual(self.post("/api/contractor/register/", application_data).status_code, 201)
+
+        applicant = get_user_model().objects.get(username=application_data["email"])
+        self.assertFalse(applicant.is_active)
+        self.assertFalse(Contractor.objects.filter(user=applicant).exists())
+        self.assertEqual(self.post("/api/contractor/login/", {
+            "email": application_data["email"],
+            "password": application_data["password"],
+        }).status_code, 403)
+        self.assertEqual(self.post(
+            "/api/admin/contractor-applications/1/review/",
+            {"action": "approve"},
+        ).status_code, 401)
+
+        admin = get_user_model().objects.create_superuser(
+            username="application-admin",
+            password="Secure!Admin4589",
+        )
+        self.assertEqual(self.post("/api/admin/login/", {
+            "username": admin.username,
+            "password": "Secure!Admin4589",
+        }).status_code, 200)
+        applications = self.client.get("/api/admin/contractor-applications/")
+        self.assertEqual(applications.status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/overview/").json()["pending_applications"], 1)
+        application_id = applications.json()[0]["id"]
+        from django.core import mail
+
+        review_url = f"/api/admin/contractor-applications/{application_id}/review/"
+        with self.captureOnCommitCallbacks(execute=True):
+            approved = self.post(review_url, {"action": "approve"})
+            self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [application_data["email"]])
+        self.assertIn("profile has been approved", mail.outbox[0].subject)
+        self.assertIn("sign in", mail.outbox[0].body)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(review_url, {"action": "approve"}).status_code, 409)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(approved.status_code, 200, approved.content)
+        self.assertEqual(approved.json()["status"], ContractorApplication.Status.APPROVED)
+        self.assertEqual(self.client.get("/api/admin/overview/").json()["pending_applications"], 0)
+        applicant.refresh_from_db()
+        self.assertTrue(applicant.is_active)
+        contractor = Contractor.objects.get(user=applicant)
+        self.assertEqual(contractor.category_id, self.service.category_id)
+
+        approved_client = Client(enforce_csrf_checks=True)
+        approved_client.get("/api/contractor/session/")
+        login = self.post("/api/contractor/login/", {
+            "email": application_data["email"],
+            "password": application_data["password"],
+        }, approved_client)
+        self.assertEqual(login.status_code, 200, login.content)
+        self.assertTrue(
+            login.cookies[cookie_name("contractor", "access")]["httponly"]
+        )
+        self.assertTrue(
+            login.cookies[cookie_name("contractor", "refresh")]["httponly"]
+        )
+        self.assertEqual(approved_client.get("/api/contractor/jobs/").status_code, 200)
+        self.assertEqual(self.post(
+            f"/api/admin/contractor-applications/{application_id}/review/",
+            {"action": "deny"},
+        ).status_code, 409)
+
+        denied_data = {
+            **application_data,
+            "name": "Denied Partner",
+            "email": "denied-partner@example.com",
+        }
+        denied_client = Client(enforce_csrf_checks=True)
+        denied_client.get("/api/contractor/session/")
+        self.assertEqual(self.post(
+            "/api/contractor/register/", denied_data, denied_client
+        ).status_code, 201)
+        denied_application = self.client.get("/api/admin/contractor-applications/").json()[0]
+        self.assertEqual(denied_application["email"], denied_data["email"])
+        denied = self.post(
+            f"/api/admin/contractor-applications/{denied_application['id']}/review/",
+            {"action": "deny"},
+        )
+        self.assertEqual(denied.status_code, 200, denied.content)
+        denied_user = get_user_model().objects.get(username=denied_data["email"])
+        self.assertFalse(denied_user.is_active)
+        self.assertFalse(Contractor.objects.filter(user=denied_user).exists())
+        self.assertEqual(self.post(
+            "/api/contractor/register/", denied_data, denied_client
+        ).status_code, 400)
+        self.assertEqual(self.post("/api/contractor/login/", {
+            "email": denied_data["email"],
+            "password": denied_data["password"],
+        }, denied_client).status_code, 403)
+
+    def test_admin_cannot_directly_create_contractor(self):
+        User = get_user_model()
+        User.objects.create_superuser(username="no-bypass", password="Admin!Pass4589")
+        self.assertEqual(self.post("/api/admin/login/", {"username":"no-bypass", "password":"Admin!Pass4589"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/contractors/").status_code, 200)
+        response = self.post("/api/admin/contractors/", {"name":"Bypass", "email":"bypass@example.com", "password":"Cloud!River4589", "phone":"9876543210", "category":self.service.category_id})
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(User.objects.filter(username="bypass@example.com").exists())
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", LOGIN_EMAIL_ENABLED=False)
+    def test_contractor_assignment_and_access(self):
+        from django.core import mail
+        from .serializers import CustomerBookingSerializer
+        from datetime import time
+        from .models import Contractor
+        User = get_user_model()
+        customer = User.objects.create_user(username="buyer@example.com", email="buyer@example.com", password="Customer!4589")
+        admin = User.objects.create_superuser(username="operator", password="Admin!Pass4589")
+        self.assertEqual(self.post("/api/admin/login/", {"username": admin.username, "password": "Admin!Pass4589"}).status_code, 200)
+        cat = self.service.category
+        def create(email):
+            data = {"name":"Partner","email":email,"password":"Cloud!River4589","phone":"9876543210","category":cat.id}
+            applicant = Client(enforce_csrf_checks=True)
+            applicant.get("/api/contractor/session/")
+            r = self.post("/api/contractor/register/", data, applicant)
+            self.assertEqual(r.status_code, 201, r.content)
+            application = next(row for row in self.client.get("/api/admin/contractor-applications/").json() if row["email"] == email)
+            r = self.post(f"/api/admin/contractor-applications/{application['id']}/review/", {"action":"approve"})
+            self.assertEqual(r.status_code, 200, r.content)
+            return Contractor.objects.get(user__username=email).pk
+        c1=create("partner1@example.com")
+        c2=create("partner2@example.com")
+        b=Booking.objects.create(customer=Customer.objects.create(user=customer,full_name=customer.username,email=customer.email),service=self.service,price=500,provider_amount=400,commission_amount=100,commission_percent=20,scheduled_date=timezone.localdate()+timedelta(days=1),scheduled_time=time(10),address="House 12, Hyderabad",phone="9876543210")
+        assign=f"/api/admin/bookings/{b.pk}/assign/"
+        self.assertEqual(self.post(assign,{"contractor_id":c1}).status_code,400)
+        before = len(mail.outbox)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(f"/api/admin/bookings/{b.pk}/status/",{"status":"CONFIRMED"}).status_code,200)
+        self.assertEqual(len(mail.outbox), before + 1)
+        self.assertEqual(mail.outbox[-1].to, [customer.email])
+        self.assertIn("confirmed", mail.outbox[-1].subject)
+        self.assertNotIn("partner1@example.com", mail.outbox[-1].body)
+        before = len(mail.outbox)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(assign,{"contractor_id":c1}).status_code,200)
+        self.assertEqual(len(mail.outbox), before + 1)
+        assignment_email = mail.outbox[-1]
+        self.assertEqual(assignment_email.to, ["partner1@example.com"])
+        self.assertIn(b.booking_reference, assignment_email.subject)
+        for detail in (b.service.name, b.address, b.phone, customer.email, "10:00 AM IST"):
+            self.assertIn(detail, assignment_email.body)
+        self.assertEqual(self.client.get("/api/admin/customers/").json()[0]["id"],customer.id)
+        self.assertEqual(len(self.client.get("/api/admin/customers/").json()),1)
+        worker=Client(enforce_csrf_checks=True)
+        worker.get("/api/contractor/session/")
+        self.assertEqual(self.post("/api/contractor/login/",{"email":"partner2@example.com","password":"Cloud!River4589"},worker).status_code,200)
+        action=f"/api/contractor/jobs/{b.pk}/action/"
+        self.assertEqual(worker.get("/api/contractor/jobs/").json(),[])
+        self.assertEqual(self.post(action,{"action":"accept"},worker).status_code,404)
+        self.assertEqual(worker.get("/api/bookings/").status_code,401)
+        self.assertEqual(worker.get("/api/admin/overview/").status_code,401)
+        self.assertEqual(self.post("/api/contractor/login/",{"email":"partner1@example.com","password":"Cloud!River4589"},worker).status_code,200)
+        self.assertEqual(len(worker.get("/api/contractor/jobs/").json()),1)
+        self.assertEqual(self.post(action,{"action":"reject"},worker).status_code,200)
+        self.assertEqual(worker.get("/api/contractor/jobs/").json(),[])
+        before = len(mail.outbox)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(assign,{}).status_code,200)
+        self.assertEqual(len(mail.outbox), before + 1)
+        assignment_email = mail.outbox[-1]
+        self.assertEqual(assignment_email.to, ["partner2@example.com"])
+        self.assertIn(b.booking_reference, assignment_email.subject)
+        for detail in (b.service.name, b.address, b.phone, customer.email, "10:00 AM IST"):
+            self.assertIn(detail, assignment_email.body)
+
+        b.refresh_from_db()
+        self.assertEqual(b.contractor_id, c2)
+        self.assertIsNone(CustomerBookingSerializer(b).data["contractor_contact"])
+
+        # Rejected contractor cannot access the reassigned job.
+        self.assertEqual(
+            self.post(action, {"action": "accept"}, worker).status_code,
+            404,
+        )
+
+        self.assertEqual(self.post(
+            "/api/contractor/login/",
+            {
+                "email": "partner2@example.com",
+                "password": "Cloud!River4589",
+            },
+            worker,
+        ).status_code, 200)
+
+        self.assertEqual(self.post(action,{"action":"complete"},worker).status_code,400)
+        before = len(mail.outbox)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(action,{"action":"accept"},worker).json()["status"],"IN_PROGRESS")
+        self.assertEqual(len(mail.outbox), before + 1)
+        self.assertEqual(mail.outbox[-1].to, [customer.email])
+        self.assertIn("partner2@example.com", mail.outbox[-1].body)
+        self.assertIn("9876543210", mail.outbox[-1].body)
+        self.assertEqual(self.post(action,{"action":"complete"},worker).json()["status"],"SERVICE_COMPLETED")
+        buyer=Client(enforce_csrf_checks=True)
+        buyer.get("/api/session/")
+        self.assertEqual(self.post("/api/login/", {"email": customer.email, "password": "Customer!4589"}, buyer).status_code, 200)
+        self.assertEqual(buyer.get("/api/bookings/").json()[0]["status"],"SERVICE_COMPLETED")
+        self.assertEqual(buyer.get("/api/bookings/").json()[0]["contractor_contact"]["email"], "partner2@example.com")
+        settle=f"/api/admin/bookings/{b.pk}/settle-demo/"
+        pay=f"/api/bookings/{b.pk}/pay-demo/"
+        self.assertEqual(self.post(settle,{}).status_code,400)
+        self.assertEqual(self.post(pay,{"amount":1},buyer).json()["status"],"PAID")
+        self.assertEqual(self.post(pay,{},buyer).status_code,200)
+        self.assertEqual(self.post(settle,{}).status_code,400)
+        self.assertEqual(self.post(f"/api/bookings/{b.pk}/review/",{"rating":5},buyer).status_code,201)
+        self.assertEqual(self.post(settle,{}).json()["status"],"COMPLETED")
+        self.assertEqual(self.post(settle,{}).status_code,200)
+        from .models import Payment, ProviderSettlement, Review
+        self.assertEqual(Payment.objects.get(booking=b).amount,500)
+        self.assertEqual(Payment.objects.count(),1)
+        self.assertEqual(ProviderSettlement.objects.count(),1)
+        self.assertEqual(ProviderSettlement.objects.get(booking=b).amount,400)
+        self.assertEqual(ProviderSettlement.objects.get(booking=b).commission,100)
+        self.assertEqual(Review.objects.get(booking=b).rating,5)
+        stats = self.client.get("/api/admin/overview/").json()
+        self.assertEqual(float(stats["demo_payments"]), 500.0)
+        self.assertEqual(float(stats["demo_commission"]), 100.0)
+        self.assertEqual(buyer.get("/api/contractor/jobs/").status_code,401)
+
+
+    @override_settings(JWT_ACCESS_SECONDS=0)
+    def test_cookie_jwt_rotation_and_revocation(self):
+        registration = self.post("/api/register/", {
+            "name": "Demo", "email": "demo@example.com", "password": "Useful!Pass4589",
+        })
+        self.assertEqual(registration.status_code, 201)
+        for name in (ACCESS_COOKIE, REFRESH_COOKIE):
+            self.assertTrue(registration.cookies[name]["httponly"])
+            self.assertEqual(registration.cookies[name]["samesite"], "Lax")
+            self.assertNotIn(registration.cookies[name].value, registration.content.decode())
+        self.assertEqual(self.client.get("/api/bookings/").status_code, 401)
+        self.assertTrue(self.client.get("/api/session/").json()["canRefresh"])
+        self.assertEqual(self.client.post("/api/refresh/").status_code, 403)
+        self.assertEqual(self.client.post("/api/logout/").status_code, 403)
+
+        mismatch = self.client.post("/api/refresh/", "{}", content_type="application/json", HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value, HTTP_X_ONTRACT_SESSION="wrong-session")
+        self.assertEqual(mismatch.status_code, 409)
+        previous_refresh = self.client.cookies[REFRESH_COOKIE].value
+        with self.settings(JWT_ACCESS_SECONDS=300):
+            refreshed = self.post("/api/refresh/", {})
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertNotEqual(self.client.cookies[REFRESH_COOKIE].value, previous_refresh)
+        self.assertEqual(self.client.get("/api/bookings/").status_code, 200)
+        self.assertEqual(self.client.post("/api/bookings/", {}).status_code, 403)
+        self.assertEqual(self.client.get("/api/bookings/", HTTP_X_ONTRACT_SESSION="old-session").status_code, 409)
+
+        replay = Client(enforce_csrf_checks=True)
+        replay.get("/api/session/")
+        replay.cookies[REFRESH_COOKIE] = previous_refresh
+        self.assertEqual(self.post("/api/refresh/", {}, replay).status_code, 409)
+        replay.cookies[ACCESS_COOKIE] = self.client.cookies[ACCESS_COOKIE].value
+        self.assertEqual(self.post("/api/logout/", {}).status_code, 200)
+        self.assertEqual(self.client.cookies[REFRESH_COOKIE]["max-age"], 0)
+        self.assertEqual(replay.get("/api/bookings/").status_code, 401)
+        self.assertEqual(self.post("/api/refresh/", {}, replay).status_code, 401)
+
+    @override_settings(LOGIN_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", DEFAULT_FROM_EMAIL="notifications@example.com")
+    def test_login_notification_for_each_portal(self):
+        from django.core import mail
+        from .models import Contractor
+        User = get_user_model()
+        password = "Strong!MailPass4589"
+        admin = User.objects.create_superuser(username="mailadmin", email="admin@example.com", password=password)
+        customer = User.objects.create_user(username="customer-mail@example.com", email="customer-mail@example.com", password=password)
+        Customer.objects.create(user=customer, full_name="Mail Customer", email=customer.email)
+        worker = User.objects.create_user(username="worker-mail@example.com", email="worker-mail@example.com", password=password)
+        Contractor.objects.create(user=worker, category=self.service.category, phone="9876543210")
+
+        for path, credentials, recipient, role in (
+            ("/api/admin/login/", {"username": admin.username}, admin.email, "Administrator"),
+            ("/api/login/", {"email": customer.email}, customer.email, "Customer"),
+            ("/api/contractor/login/", {"email": worker.email}, worker.email, "Contractor"),
+        ):
+            client = Client(enforce_csrf_checks=True)
+            client.get("/api/session/")
+            mail.outbox.clear()
+            with self.captureOnCommitCallbacks(execute=True):
+                failed = self.post(path, {**credentials, "password": "incorrect"}, client)
+            self.assertIn(failed.status_code, (401, 403))
+            self.assertEqual(len(mail.outbox), 0)
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.post(path, {**credentials, "password": password}, client)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(len(mail.outbox), 1)
+            message = mail.outbox[0]
+            self.assertEqual(message.to, [recipient])
+            self.assertIn(role, message.subject)
+            self.assertNotIn(password, message.body)
+            self.assertIn("Date and time:", message.body)
+            with self.captureOnCommitCallbacks(execute=True):
+                refresh_path = path.replace("/login/", "/refresh/")
+                self.assertEqual(
+                    self.post(refresh_path, {}, client).status_code,
+                    200,
+                )
+            self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(LOGIN_EMAIL_ENABLED=True)
+    def test_mail_failure_preserves_login(self):
+        from unittest.mock import patch
+        admin = get_user_model().objects.create_superuser(username="mail-failure", email="admin@example.com", password="Strong!Admin4589")
+        with patch("marketplace.services.email_service.send_mail", side_effect=OSError("SMTP unavailable")):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.post("/api/admin/login/", {"username":admin.username, "password":"Strong!Admin4589"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(cookie_name("admin", "access"), response.cookies)
+        self.assertEqual(self.client.get("/api/admin/overview/").status_code, 200)
+
+    @override_settings(
+        LOGIN_OTP_ENABLED=True,
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
+    def test_customer_login_requires_valid_otp(self):
+        from unittest.mock import patch
+        from .models import Customer, LoginOTPChallenge
+
+        user = get_user_model().objects.create_user(
+            username="otp-customer@example.com",
+            email="otp-customer@example.com",
+            password="Strong!Otp4589",
+        )
+        Customer.objects.create(
+            user=user,
+            full_name="OTP Customer",
+            email=user.email,
+        )
+
+        with patch("marketplace.services.otp_service.generate_otp", return_value="123456"):
+            login = self.post("/api/login/", {
+                "email": user.email,
+                "password": "Strong!Otp4589",
+            })
+
+        self.assertEqual(login.status_code, 202, login.content)
+        self.assertNotIn("developmentOtp", login.json())
+        challenge_id = login.json()["challengeId"]
+        challenge = LoginOTPChallenge.objects.get(id=challenge_id)
+        self.assertEqual(challenge.email, user.email)
+        self.assertNotEqual(challenge.otp_hash, "123456")
+        self.assertIsNone(challenge.otp_code)
+        self.assertNotIn("user", login.json())
+        self.assertEqual(
+            self.post("/api/otp/verify/", {
+                "challengeId": challenge_id,
+                "otp": "000000",
+            }).status_code,
+            400,
+        )
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.attempts, 1)
+        resend = self.post("/api/otp/resend/", {"challengeId": challenge_id})
+        self.assertEqual(resend.status_code, 429)
+        verified = self.post("/api/otp/verify/", {
+            "challengeId": challenge_id,
+            "otp": "123456",
+        })
+        self.assertEqual(verified.status_code, 200, verified.content)
+        self.assertIn("user", verified.json())
+        self.assertIn(cookie_name("customer", "access"), verified.cookies)
+        self.assertFalse(LoginOTPChallenge.objects.filter(id=challenge_id).exists())
+
+    @override_settings(
+        LOGIN_OTP_ENABLED=True,
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
+    def test_expired_login_otp_is_rejected(self):
+        from unittest.mock import patch
+        from .models import LoginOTPChallenge
+
+        user = get_user_model().objects.create_superuser(
+            username="otp-admin",
+            email="otp-admin@example.com",
+            password="Strong!OtpAdmin4589",
+        )
+        with patch("marketplace.services.otp_service.generate_otp", return_value="654321"):
+            login = self.post("/api/admin/login/", {
+                "username": user.username,
+                "password": "Strong!OtpAdmin4589",
+            })
+        self.assertEqual(login.status_code, 202, login.content)
+        challenge = LoginOTPChallenge.objects.get(id=login.json()["challengeId"])
+        challenge.expires_at = timezone.now() - timedelta(seconds=1)
+        challenge.save(update_fields=["expires_at"])
+
+        expired = self.post("/api/otp/verify/", {
+            "challengeId": str(challenge.id),
+            "otp": "654321",
+        })
+        self.assertEqual(expired.status_code, 400)
+        self.assertNotIn(cookie_name("admin", "access"), expired.cookies)
+        self.assertFalse(LoginOTPChallenge.objects.filter(id=challenge.id).exists())
+
+    @override_settings(DEBUG=True, STORE_DEBUG_OTP=True)
+    def test_failed_otp_delivery_clears_code(self):
+        from unittest.mock import patch
+        from .services.otp_service import create_challenge
+
+        customer = get_user_model().objects.create_user(
+            username="failed-delivery", email="failed-delivery@example.com",
+        )
+        with patch("marketplace.services.email_service.send_mail", side_effect=OSError("SMTP down")):
+            challenge = create_challenge(customer, "customer")
+        challenge.refresh_from_db()
+        self.assertFalse(challenge.email_sent)
+        self.assertEqual(challenge.otp_hash, "")
+        self.assertIsNone(challenge.otp_code)
+
+    def test_expired_otp_purge_command_deletes_rows(self):
+        from django.core.management import call_command
+        from .models import LoginOTPChallenge
+
+        user = get_user_model().objects.create_user(
+            username="purge-otp@example.com",
+            email="purge-otp@example.com",
+            password="Strong!Purge4589",
+        )
+        challenge = LoginOTPChallenge.objects.create(
+            user=user,
+            portal="customer",
+            email=user.email,
+            otp_hash="a" * 64,
+            expires_at=timezone.now() - timedelta(seconds=1),
+            resend_available_at=timezone.now(),
+        )
+
+        call_command("purge_expired_otps")
+
+        self.assertFalse(LoginOTPChallenge.objects.filter(id=challenge.id).exists())
+
+    @override_settings(
+        LOGIN_OTP_ENABLED=True,
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        OTP_MAX_ATTEMPTS=5,
+    )
+    def test_invalid_otp_attempts_persist_and_remove_challenge_at_limit(self):
+        from unittest.mock import patch
+        from .models import LoginOTPChallenge
+        from .services.otp_service import create_challenge
+
+        user = get_user_model().objects.create_user(
+            username="attempt-limit@example.com",
+            email="attempt-limit@example.com",
+            password="Strong!Attempts4589",
+        )
+        with patch("marketplace.services.otp_service.generate_otp", return_value="123456"):
+            challenge = create_challenge(user, "customer")
+
+        for attempt in range(5):
+            response = self.post("/api/otp/verify/", {
+                "challengeId": str(challenge.id),
+                "otp": "000000",
+            })
+            self.assertEqual(response.status_code, 429 if attempt == 4 else 400)
+
+        self.assertFalse(LoginOTPChallenge.objects.filter(id=challenge.id).exists())
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    @override_settings(DEBUG=True, STORE_DEBUG_OTP=True)
+    def test_otp_rotation_and_expired_resend(self):
+        from unittest.mock import patch
+        from .models import LoginOTPChallenge
+        from .services.otp_service import create_challenge, resend_challenge, verify_challenge
+
+        user = get_user_model().objects.create_user(username="rotate", email="rotate@example.com")
+        with patch("marketplace.services.otp_service.generate_otp", side_effect=["123456", "654321"]):
+            original = create_challenge(user, "customer")
+            LoginOTPChallenge.objects.filter(pk=original.pk).update(resend_available_at=timezone.now())
+            current = resend_challenge(original.pk)
+        current.refresh_from_db()
+        self.assertEqual(current.otp_code, "654321")
+        self.assertEqual(current.email, user.email)
+        self.assertNotEqual(original.otp_hash, current.otp_hash)
+        with self.assertRaisesMessage(ValueError, "invalid"):
+            verify_challenge(current.pk, "123456")
+        LoginOTPChallenge.objects.filter(pk=current.pk).update(expires_at=timezone.now())
+        with self.assertRaisesMessage(ValueError, "invalid_or_expired"):
+            resend_challenge(current.pk)
+        self.assertFalse(LoginOTPChallenge.objects.filter(pk=current.pk).exists())
+
+========== marketplace/routes/payment_routes.py ==========
+import logging
+
+from django.conf import settings
+
+from rest_framework.decorators import (
+    api_view,
+    permission_classes,
+    authentication_classes,
+)
+
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from ..request_serializers import (
+    ReviewInput,
+    PaymentOrderInput,
+    PaymentVerificationInput,
+)
+
+from ..serializers import BookingSerializer
+
+from ..services import (
+    account_service,
+    payment_service,
+    payment_webhook_service,
+    payment_recovery_service,
+)
+
+from ..exceptions import (
+    RecordNotFound,
+    WorkflowError,
+)
+
+from .request_helpers import (
+    IsCustomer,
+    IsMarketplaceAdmin,
+    service_error_response,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================
+# CREATE PAYMENT ORDER
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def create_payment_order(request, pk):
+
+    serializer = PaymentOrderInput(
+        data=request.data
+    )
+
+    serializer.is_valid(raise_exception=True)
+
+    try:
+        customer = account_service.customer_profile(
+            request.user
+        )
+
+        result = payment_service.create_payment_order(
+            pk=pk,
+            customer=customer,
+            idempotency_key=serializer.validated_data[
+                "idempotency_key"
+            ],
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(result, status=200)
+
+
+# =========================================================
+# CHECK AND RECOVER PAYMENT STATUS
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def payment_status(request, pk):
+
+    try:
+        customer = account_service.customer_profile(
+            request.user
+        )
+
+        result = (
+            payment_recovery_service.recover_customer_payment(
+                pk=pk,
+                customer=customer,
+            )
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        result,
+        status=200,
+        headers={
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+# =========================================================
+# VERIFY CUSTOMER PAYMENT
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def verify_payment(request, pk):
+
+    serializer = PaymentVerificationInput(
+        data=request.data
+    )
+
+    serializer.is_valid(raise_exception=True)
+
+    try:
+        customer = account_service.customer_profile(
+            request.user
+        )
+
+        booking = payment_service.verify_customer_payment(
+            pk=pk,
+            customer=customer,
+            **serializer.validated_data,
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        BookingSerializer(booking).data,
+        status=200,
+    )
+
+
+# =========================================================
+# RAZORPAY WEBHOOK
+# =========================================================
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def razorpay_webhook(request):
+
+    try:
+        result = (
+            payment_webhook_service.receive_webhook(
+                raw_body=request.body,
+                signature=request.headers.get(
+                    "X-Razorpay-Signature", ""
+                ),
+                event_id=request.headers.get(
+                    "X-Razorpay-Event-Id", ""
+                ),
+            )
+        )
+
+    except WorkflowError as error:
+        return service_error_response(error)
+
+    return Response(result, status=200)
+
+
+# =========================================================
+# EXISTING DEMO PAYMENT
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def demo_payment(request, pk):
+
+    if not settings.DEMO_PAYMENTS_ENABLED:
+        return Response(
+            {"detail": "Demo payments are disabled."},
+            status=403,
+        )
+
+    try:
+        booking = payment_service.record_demo_payment(
+            pk,
+            account_service.customer_profile(
+                request.user
+            ),
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        BookingSerializer(booking).data
+    )
+
+
+# =========================================================
+# EXISTING DEMO SETTLEMENT
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def demo_settlement(request, pk):
+
+    if not settings.DEMO_PAYMENTS_ENABLED:
+        return Response(
+            {"detail": "Demo settlements are disabled."},
+            status=403,
+        )
+
+    try:
+        booking = payment_service.record_demo_settlement(
+            pk
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        BookingSerializer(booking).data
+    )
+
+
+# =========================================================
+# EXISTING CUSTOMER REVIEW
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsCustomer])
+def review_booking(request, pk):
+
+    serializer = ReviewInput(data=request.data)
+
+    serializer.is_valid(raise_exception=True)
+
+    try:
+        booking = payment_service.submit_review(
+            pk,
+            account_service.customer_profile(
+                request.user
+            ),
+            serializer.validated_data,
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(
+        BookingSerializer(booking).data,
+        status=201,
+    )
+
+========== marketplace/services/payment_service.py ==========
+import logging
+from decimal import Decimal
+from uuid import UUID
+
+from django.conf import settings
+from django.db import transaction
+
+from ..repositories import (
+    booking_repository,
+    payment_repository,
+)
+
+from ..models import (
+    Booking,
+    PaymentOrder,
+    PaymentAttempt,
+)
+
+from ..exceptions import (
+    RecordNotFound,
+    WorkflowError,
+    PaymentGatewayError,
+    PaymentGatewayUnavailable,
+    PaymentVerificationError,
+    PaymentConflictError,
+)
+
+from . import razorpay_service
+
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================
+# PAYMENT CONFIGURATION
+# =========================================================
+
+def _ensure_gateway_enabled():
+
+    if not settings.RAZORPAY_ENABLED:
+        raise PaymentGatewayUnavailable(
+            "Online payments are currently disabled."
+        )
+
+
+# =========================================================
+# AMOUNT CONVERSION
+# =========================================================
+
+def _amount_in_minor_units(amount):
+
+    if not isinstance(amount, Decimal):
+        raise PaymentVerificationError(
+            "Invalid booking amount."
+        )
+
+    if not amount.is_finite() or amount <= 0:
+        raise PaymentVerificationError(
+            "Payment amount must be positive."
+        )
+
+    minor_amount = amount * Decimal("100")
+
+    if minor_amount != minor_amount.to_integral_value():
+        raise PaymentVerificationError(
+            "Invalid payment amount precision."
+        )
+
+    return int(minor_amount)
+
+
+# =========================================================
+# PAYMENT ELIGIBILITY
+# =========================================================
+
+def _validate_payment_eligibility(booking):
+
+    if payment_repository.payment_for_booking(booking):
+        raise PaymentConflictError(
+            "Payment has already been completed."
+        )
+
+    if (
+        booking.status
+        != Booking.Status.SERVICE_COMPLETED
+        or not booking.contractor_id
+    ):
+        raise WorkflowError(
+            "Payment is available after the provider "
+            "completes the service."
+        )
+
+
+# =========================================================
+# IDEMPOTENCY KEY VALIDATION
+# =========================================================
+
+def _validate_idempotency_key(idempotency_key):
+
+    try:
+        return UUID(str(idempotency_key))
+
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise PaymentVerificationError(
+            "Invalid idempotency key."
+        ) from exc
+
+
+# =========================================================
+# EXISTING PAYMENT ORDER VALIDATION
+# =========================================================
+
+def _validate_existing_order(
+    order,
+    amount_minor,
+):
+
+    if (
+        order.gateway != "RAZORPAY"
+        or order.gateway_mode != settings.PAYMENT_MODE
+        or order.currency != settings.PAYMENT_CURRENCY
+        or order.amount_minor != amount_minor
+    ):
+        raise PaymentConflictError(
+            "Existing payment order does not match "
+            "the current payment configuration."
+        )
+
+    if order.status in (
+        PaymentOrder.Status.CREATING,
+        PaymentOrder.Status.UNKNOWN,
+    ):
+        raise PaymentConflictError(
+            "Payment order is being processed or "
+            "requires reconciliation. Please try later."
+        )
+
+    if order.status == PaymentOrder.Status.PAID:
+        raise PaymentConflictError(
+            "Payment has already been completed."
+        )
+
+    if order.status == PaymentOrder.Status.FAILED:
+        raise PaymentConflictError(
+            "This payment request has failed. "
+            "Use a new payment request."
+        )
+
+    if order.status not in (
+        PaymentOrder.Status.CREATED,
+        PaymentOrder.Status.ATTEMPTED,
+    ):
+        raise PaymentConflictError(
+            "Payment order is not available."
+        )
+
+    if not order.gateway_order_id:
+        raise PaymentConflictError(
+            "Payment order requires reconciliation."
+        )
+
+
+# =========================================================
+# CHECKOUT RESPONSE
+# =========================================================
+
+def _checkout_response(order):
+
+    return {
+        "payment_order_id": str(order.pk),
+        "gateway_order_id": order.gateway_order_id,
+        "booking_id": order.booking_id,
+        "amount": order.amount_minor,
+        "currency": order.currency,
+        "key_id": settings.RAZORPAY_KEY_ID,
+        "gateway_mode": order.gateway_mode,
+        "status": order.status,
+    }
+
+
+# =========================================================
+# CREATE PAYMENT ORDER
+# =========================================================
+
+def create_payment_order(
+    pk,
+    customer,
+    idempotency_key,
+):
+    from . import payment_recovery_service
+
+    _ensure_gateway_enabled()
+
+    idempotency_key = _validate_idempotency_key(
+        idempotency_key
+    )
+
+    if transaction.get_connection().in_atomic_block:
+        raise RuntimeError(
+            "Payment order creation requires "
+            "an independent transaction boundary."
+        )
+
+    # =====================================================
+    # PHASE 1: VALIDATE AND RESERVE LOCAL PAYMENT ORDER
+    # =====================================================
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_customer_booking(
+            pk,
+            customer,
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        _validate_payment_eligibility(booking)
+
+        amount_minor = _amount_in_minor_units(
+            booking.price
+        )
+
+        existing_order = (
+            payment_repository.order_by_idempotency_key(
+                booking.pk,
+                idempotency_key,
+            )
+        )
+
+        if existing_order is None:
+
+            existing_order = (
+                payment_repository.active_payment_order(
+                    booking.pk
+                )
+            )
+
+        if existing_order is not None:
+
+            _validate_existing_order(
+                existing_order,
+                amount_minor,
+            )
+
+            order_id = existing_order.pk
+            gateway_order_id = existing_order.gateway_order_id
+            reuse_existing_order = True
+
+        else:
+
+            payment_order = (
+                payment_repository.reserve_payment_order(
+                    booking=booking,
+                    idempotency_key=idempotency_key,
+                    amount_minor=amount_minor,
+                    currency=settings.PAYMENT_CURRENCY,
+                    gateway_mode=settings.PAYMENT_MODE,
+                )
+            )
+
+            order_id = payment_order.pk
+            receipt = payment_order.receipt
+            booking_reference = booking.booking_reference
+
+            reuse_existing_order = False
+
+    # =====================================================
+    # PHASE 2A: VERIFY EXISTING ORDER BEFORE REUSE
+    # =====================================================
+
+    if reuse_existing_order:
+
+        recovery = (
+            payment_recovery_service.recover_customer_payment(
+                pk=pk,
+                customer=customer,
+            )
+        )
+
+        recovery_status = recovery.get("status")
+
+        if recovery_status == "PAID":
+
+            raise PaymentConflictError(
+                "Payment has already been completed. "
+                "Refresh your booking to view the receipt."
+            )
+
+        if (
+            recovery_status != "RETRY_ALLOWED"
+            or recovery.get("retry_allowed") is not True
+        ):
+
+            raise PaymentConflictError(
+                recovery.get("message")
+                or "Payment status requires verification. "
+                "Please do not pay again."
+            )
+
+        # Recheck local state after the gateway request.
+
+        with transaction.atomic():
+
+            booking = (
+                booking_repository.lock_customer_booking(
+                    pk,
+                    customer,
+                )
+            )
+
+            if booking is None:
+                raise RecordNotFound
+
+            _validate_payment_eligibility(booking)
+
+            order = payment_repository.lock_payment_order(
+                order_id
+            )
+
+            if (
+                order is None
+                or order.booking_id != booking.pk
+                or order.gateway_order_id != gateway_order_id
+            ):
+
+                raise PaymentConflictError(
+                    "Payment order state has changed. "
+                    "Please check payment status again."
+                )
+
+            _validate_existing_order(
+                order,
+                _amount_in_minor_units(booking.price),
+            )
+
+            logger.info(
+                "Existing payment order reused "
+                "booking_id=%s payment_order_id=%s",
+                pk,
+                order_id,
+            )
+
+            return _checkout_response(order)
+
+    # =====================================================
+    # PHASE 2B: CREATE NEW RAZORPAY ORDER
+    # =====================================================
+
+    try:
+
+        gateway_response = razorpay_service.create_order(
+            amount_minor=amount_minor,
+            receipt=receipt,
+            booking_reference=booking_reference,
+        )
+
+    except PaymentGatewayError as exc:
+
+        with transaction.atomic():
+
+            order = payment_repository.lock_payment_order(
+                order_id
+            )
+
+            if (
+                order is not None
+                and order.status
+                == PaymentOrder.Status.CREATING
+            ):
+
+                payment_repository.mark_order_unknown(
+                    order,
+                    type(exc).__name__,
+                )
+
+        logger.warning(
+            "Payment order requires reconciliation "
+            "booking_id=%s payment_order_id=%s",
+            pk,
+            order_id,
+        )
+
+        raise
+
+    # =====================================================
+    # PHASE 3: PERSIST GATEWAY RESPONSE
+    # =====================================================
+
+    with transaction.atomic():
+
+        order = payment_repository.lock_payment_order(
+            order_id
+        )
+
+        if order is None:
+
+            raise PaymentConflictError(
+                "Payment order requires reconciliation."
+            )
+
+        if order.status != PaymentOrder.Status.CREATING:
+
+            raise PaymentConflictError(
+                "Payment order state has changed."
+            )
+
+        payment_repository.mark_order_created(
+            order,
+            gateway_response["id"],
+        )
+
+    logger.info(
+        "Payment order created booking_id=%s "
+        "payment_order_id=%s",
+        pk,
+        order_id,
+    )
+
+    return _checkout_response(order)
+# =========================================================
+# GATEWAY PAYMENT VALIDATION
+# =========================================================
+
+def _validate_captured_payment(
+    gateway_payment,
+    payment_order,
+    gateway_payment_id,
+):
+
+    if gateway_payment.get("id") != gateway_payment_id:
+        raise PaymentVerificationError(
+            "Payment identifier mismatch."
+        )
+
+    if (
+        gateway_payment.get("order_id")
+        != payment_order.gateway_order_id
+    ):
+        raise PaymentVerificationError(
+            "Payment does not belong to this order."
+        )
+
+    amount = gateway_payment.get("amount")
+
+    if (
+        type(amount) is not int
+        or amount != payment_order.amount_minor
+    ):
+        raise PaymentVerificationError(
+            "Payment amount mismatch."
+        )
+
+    if (
+        gateway_payment.get("currency")
+        != payment_order.currency
+    ):
+        raise PaymentVerificationError(
+            "Payment currency mismatch."
+        )
+
+    if (
+        gateway_payment.get("status") != "captured"
+        or gateway_payment.get("captured") is not True
+    ):
+        raise PaymentConflictError(
+            "Payment has not been captured yet."
+        )
+
+    if gateway_payment.get("amount_refunded", 0) != 0:
+        raise PaymentConflictError(
+            "Refunded payment requires reconciliation."
+        )
+
+
+# =========================================================
+# VERIFY CUSTOMER PAYMENT
+# =========================================================
+
+def verify_customer_payment(
+    pk,
+    customer,
+    gateway_order_id,
+    gateway_payment_id,
+    signature,
+):
+
+    _ensure_gateway_enabled()
+
+    # -----------------------------------------------------
+    # PHASE 1: VALIDATE BOOKING AND STORED ORDER
+    # -----------------------------------------------------
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_customer_booking(
+            pk,
+            customer,
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        payment_order = (
+            payment_repository.payment_order_by_gateway_id(
+                gateway_order_id
+            )
+        )
+
+        if (
+            payment_order is None
+            or payment_order.booking_id != booking.pk
+        ):
+            raise PaymentVerificationError(
+                "Invalid payment order."
+            )
+
+        if (
+            payment_order.gateway != "RAZORPAY"
+            or payment_order.gateway_mode
+            != settings.PAYMENT_MODE
+        ):
+            raise PaymentConflictError(
+                "Payment gateway configuration mismatch."
+            )
+
+        stored_order_id = payment_order.gateway_order_id
+
+    # -----------------------------------------------------
+    # PHASE 2: VERIFY SIGNATURE
+    # -----------------------------------------------------
+
+    razorpay_service.verify_payment_signature(
+        gateway_order_id=stored_order_id,
+        gateway_payment_id=gateway_payment_id,
+        signature=signature,
+    )
+
+    # -----------------------------------------------------
+    # PHASE 3: FETCH ACTUAL PAYMENT FROM RAZORPAY
+    # -----------------------------------------------------
+
+    gateway_payment = razorpay_service.fetch_payment(
+        gateway_payment_id
+    )
+
+    _validate_captured_payment(
+        gateway_payment,
+        payment_order,
+        gateway_payment_id,
+    )
+
+    # -----------------------------------------------------
+    # PHASE 4: RECORD SUCCESSFUL PAYMENT
+    # -----------------------------------------------------
+
+    return _record_captured_payment(
+        booking_id=pk,
+        payment_order_id=payment_order.pk,
+        gateway_payment=gateway_payment,
+    )
+
+
+# =========================================================
+# RECORD CAPTURED PAYMENT
+# =========================================================
+
+def _record_captured_payment(
+    *,
+    booking_id,
+    payment_order_id,
+    gateway_payment,
+):
+
+    gateway_payment_id = gateway_payment.get("id")
+
+    with transaction.atomic():
+
+        # Always acquire booking lock before order lock.
+        booking = booking_repository.lock_booking(
+            booking_id
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        order = payment_repository.lock_payment_order(
+            payment_order_id
+        )
+
+        if (
+            order is None
+            or order.booking_id != booking.pk
+        ):
+            raise PaymentVerificationError(
+                "Invalid payment order."
+            )
+
+        if (
+            order.gateway != "RAZORPAY"
+            or order.gateway_mode != settings.PAYMENT_MODE
+        ):
+            raise PaymentConflictError(
+                "Payment gateway configuration mismatch."
+            )
+
+        _validate_captured_payment(
+            gateway_payment,
+            order,
+            gateway_payment_id,
+        )
+
+        existing_payment = (
+            payment_repository.payment_for_booking(
+                booking
+            )
+        )
+
+        # Idempotent verification response.
+        if existing_payment is not None:
+
+            existing_attempt = (
+                existing_payment.payment_attempt
+            )
+
+            if (
+                existing_payment.mode == "RAZORPAY"
+                and existing_attempt is not None
+                and existing_attempt.payment_order_id
+                == order.pk
+                and existing_attempt.gateway_payment_id
+                == gateway_payment_id
+            ):
+                return (
+                    payment_repository
+                    .booking_with_payment_data(
+                        booking.pk
+                    )
+                )
+
+            raise PaymentConflictError(
+                "A different payment already exists "
+                "for this booking."
+            )
+
+        _validate_payment_eligibility(booking)
+
+        if order.status not in (
+            PaymentOrder.Status.CREATED,
+            PaymentOrder.Status.ATTEMPTED,
+        ):
+            raise PaymentConflictError(
+                "Payment order requires reconciliation."
+            )
+
+        if (
+            _amount_in_minor_units(booking.price)
+            != order.amount_minor
+        ):
+            raise PaymentConflictError(
+                "Booking amount has changed."
+            )
+
+        method = gateway_payment.get("method") or ""
+
+        if not isinstance(method, str):
+            raise PaymentVerificationError(
+                "Invalid payment method."
+            )
+
+        method = method[:30]
+
+        # Do not confuse payment creation time with
+        # the actual capture timestamp.
+        captured_at = None
+
+        attempt = (
+            payment_repository
+            .payment_attempt_by_gateway_id(
+                gateway_payment_id
+            )
+        )
+
+        if attempt is None:
+
+            attempt = (
+                payment_repository.create_captured_attempt(
+                    payment_order=order,
+                    gateway_payment_id=gateway_payment_id,
+                    amount_minor=order.amount_minor,
+                    currency=order.currency,
+                    method=method,
+                    captured_at=captured_at,
+                )
+            )
+
+        else:
+
+            if (
+                attempt.payment_order_id != order.pk
+                or attempt.amount_minor != order.amount_minor
+                or attempt.currency != order.currency
+                or attempt.status
+                == PaymentAttempt.Status.REFUNDED
+            ):
+                raise PaymentConflictError(
+                    "Payment attempt requires reconciliation."
+                )
+
+            payment_repository.mark_attempt_captured(
+                attempt,
+                method=method,
+                captured_at=attempt.captured_at,
+            )
+
+        payment = payment_repository.create_gateway_payment(
+            booking=booking,
+            payment_attempt=attempt,
+            gateway_mode=order.gateway_mode,
+            currency=order.currency,
+            captured_at=attempt.captured_at,
+        )
+
+        payment_repository.mark_order_paid(order)
+
+        booking.status = Booking.Status.PAID
+
+        booking_repository.save_booking(
+            booking,
+            ["status"],
+        )
+
+        payment_repository.create_payment_captured_event(
+            booking=booking,
+            payment=payment,
+            payment_order=order,
+            payment_attempt=attempt,
+        )
+
+    logger.info(
+        "Payment recorded successfully booking_id=%s",
+        booking_id,
+    )
+
+    return payment_repository.booking_with_payment_data(
+        booking_id
+    )
+
+
+# =========================================================
+# EXISTING DEMO PAYMENT
+# =========================================================
+
+def record_demo_payment(pk, customer):
+
+    if (
+        not settings.DEMO_PAYMENTS_ENABLED
+        or settings.RAZORPAY_ENABLED
+    ):
+        raise WorkflowError(
+            "Demo payments are disabled.",
+            status_code=403,
+        )
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_customer_booking(
+            pk,
+            customer,
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        existing_payment = (
+            payment_repository.payment_for_booking(
+                booking
+            )
+        )
+
+        if existing_payment is not None:
+
+            if existing_payment.mode != "DEMO":
+                raise PaymentConflictError(
+                    "A gateway payment already exists."
+                )
+
+            return booking
+
+        if payment_repository.active_payment_order(
+            booking.pk
+        ):
+            raise PaymentConflictError(
+                "An active gateway payment order exists."
+            )
+
+        _validate_payment_eligibility(booking)
+
+        payment_repository.create_payment(booking)
+
+        booking.status = Booking.Status.PAID
+
+        booking_repository.save_booking(
+            booking,
+            ["status"],
+        )
+
+    return payment_repository.booking_with_payment_data(pk)
+
+
+# =========================================================
+# EXISTING DEMO SETTLEMENT
+# =========================================================
+# =========================================================
+# EXISTING DEMO SETTLEMENT
+# =========================================================
+
+def record_demo_settlement(pk):
+
+    if not settings.DEMO_PAYMENTS_ENABLED:
+        raise WorkflowError(
+            "Demo settlements are disabled.",
+            status_code=403,
+        )
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_booking(pk)
+
+        if booking is None:
+            raise RecordNotFound
+
+        payment = payment_repository.payment_for_booking(
+            booking
+        )
+
+        # Customer payment is required before settlement.
+        if payment is None:
+            raise WorkflowError(
+                "A recorded customer payment is "
+                "required before settlement."
+            )
+
+        # Gateway payments must not use demo settlement.
+        if payment.mode != "DEMO":
+            raise PaymentConflictError(
+                "Demo settlement is only available "
+                "for demo payments."
+            )
+
+        # Prevent duplicate settlement.
+        if payment_repository.settlement_for_booking(
+            booking
+        ):
+            return booking
+
+        # Validate settlement eligibility.
+        if (
+            booking.status != Booking.Status.PAID
+            or not booking.contractor_id
+            or payment.amount != booking.price
+        ):
+            raise WorkflowError(
+                "A recorded customer payment is "
+                "required before settlement."
+            )
+
+        # Customer review is required before closure.
+        if not payment_repository.review_for_booking(
+            booking
+        ):
+            raise WorkflowError(
+                "Customer rating is required before closure."
+            )
+
+        payment_repository.create_settlement(booking)
+
+        booking.status = Booking.Status.COMPLETED
+
+        booking_repository.save_booking(
+            booking,
+            ["status"],
+        )
+
+    return payment_repository.booking_with_payment_data(pk)
+# =========================================================
+# EXISTING CUSTOMER REVIEW
+# =========================================================
+
+def submit_review(pk, customer, validated_data):
+
+    with transaction.atomic():
+
+        booking = booking_repository.lock_customer_booking(
+            pk,
+            customer,
+        )
+
+        if booking is None:
+            raise RecordNotFound
+
+        if (
+            booking.status not in (
+                Booking.Status.PAID,
+                Booking.Status.COMPLETED,
+            )
+            or not payment_repository.payment_for_booking(
+                booking
+            )
+        ):
+            raise WorkflowError(
+                "Reviews are available after payment."
+            )
+
+        if payment_repository.review_for_booking(booking):
+            raise WorkflowError(
+                "Review already submitted.",
+                status_code=409,
+            )
+
+        payment_repository.create_review(
+            booking,
+            validated_data,
+        )
+
+    return payment_repository.booking_with_payment_data(pk)
+
+========== marketplace/exceptions.py ==========
+class RecordNotFound(Exception):
+    """Requested database record does not exist."""
+
+    pass
+
+
+class WorkflowError(Exception):
+    """Business workflow validation failure."""
+
+    def __init__(self, detail, status_code=400):
+        super().__init__(detail)
+        self.detail = detail
+        self.status_code = status_code
+
+
+class PaymentGatewayError(WorkflowError):
+    """Base exception for payment gateway failures."""
+
+    def __init__(
+        self,
+        detail="Payment gateway request failed.",
+        status_code=502,
+    ):
+        super().__init__(detail, status_code)
+
+
+class PaymentGatewayUnavailable(PaymentGatewayError):
+    """Payment gateway is unavailable or disabled."""
+
+    def __init__(
+        self,
+        detail="Payment gateway is temporarily unavailable.",
+    ):
+        super().__init__(
+            detail=detail,
+            status_code=503,
+        )
+
+
+class PaymentGatewayTimeout(PaymentGatewayError):
+    """Gateway request timed out; outcome may be unknown."""
+
+    def __init__(
+        self,
+        detail="Payment gateway response timed out.",
+    ):
+        super().__init__(
+            detail=detail,
+            status_code=504,
+        )
+
+
+class PaymentVerificationError(WorkflowError):
+    """Payment authenticity or transaction validation failed."""
+
+    def __init__(
+        self,
+        detail="Payment verification failed.",
+    ):
+        super().__init__(
+            detail=detail,
+            status_code=400,
+        )
+
+
+class PaymentConflictError(WorkflowError):
+    """Payment conflicts with the current transaction state."""
+
+    def __init__(
+        self,
+        detail="Payment transaction conflict.",
+    ):
+        super().__init__(
+            detail=detail,
+            status_code=409,
+        )

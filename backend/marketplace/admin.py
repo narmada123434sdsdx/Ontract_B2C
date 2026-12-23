@@ -36,7 +36,7 @@ class CustomerAdmin(admin.ModelAdmin):
 
 @admin.register(Contractor)
 class ContractorAdmin(admin.ModelAdmin):
-    list_display = ("user", "category", "phone")
-    readonly_fields = ("user", "category", "phone")
+    list_display = ("user", "category", "phone", "razorpay_account_status", "razorpay_admin_approved")
+    readonly_fields = ("user", "category", "phone", "razorpay_account_id", "razorpay_account_status", "razorpay_admin_approved", "payout_bank_last4", "payout_bank_ifsc", "route_onboarding_key")
     def has_add_permission(self, request): return False
     def has_delete_permission(self, request, obj=None): return False

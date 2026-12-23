@@ -13,6 +13,7 @@ from ..repositories import (
 from ..models import Booking, ContractorApplication
 
 from . import availability_service
+from . import complaint_service
 from ..exceptions import RecordNotFound, WorkflowError
 
 
@@ -148,6 +149,14 @@ def assign_booking(pk, contractor_id=None):
 # =========================================================
 
 def perform_job_action(pk, contractor, action):
+    if contractor.profile_review_status != "APPROVED":
+        raise WorkflowError(
+            "Your profile changes are waiting for admin approval. Job actions will resume after review; Finance history remains available.",
+            status_code=403,
+        )
+    if action == "correction_complete":
+        return complaint_service.contractor_submit_correction(pk, contractor)
+
     with transaction.atomic():
 
         booking = (
