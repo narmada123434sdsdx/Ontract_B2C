@@ -1,3 +1,4 @@
+from django.db.models import Avg, Count
 from rest_framework import serializers
 
 from .models import Booking, Category, Service, HomepageBanner
@@ -9,6 +10,7 @@ from .services import (
 )
 
 from .exceptions import WorkflowError
+from .repositories.booking_repository import contractor_reviews
 
 
 # =========================================================
@@ -658,6 +660,8 @@ class AdminHomepageBannerSerializer(
 
 class CustomerBookingSerializer(BookingSerializer):
 
+    assigned_contractor = serializers.SerializerMethodField()
+
     contractor_contact = serializers.SerializerMethodField()
 
     awaiting_reassignment = serializers.SerializerMethodField()
@@ -667,7 +671,58 @@ class CustomerBookingSerializer(BookingSerializer):
         fields = BookingSerializer.Meta.fields + [
             "contractor_contact",
             "awaiting_reassignment",
+            "assigned_contractor",
         ]
+
+    # =====================================================
+    # ASSIGNED PROFESSIONAL (customer-owned bookings only)
+    # =====================================================
+
+    def get_assigned_contractor(self, booking):
+        # Do not expose a cancelled or rejected contractor, even if stale
+        # contractor_id data remains on an old booking.
+        if not booking.contractor_id or booking.status not in (
+            Booking.Status.ASSIGNED,
+            Booking.Status.IN_PROGRESS,
+            Booking.Status.SERVICE_COMPLETED,
+            Booking.Status.PAID,
+            Booking.Status.COMPLETED,
+        ):
+            return None
+
+        contractor = booking.contractor
+        # Use the public display name; do not fall back to a login username
+        # or email address before the contractor has accepted.
+        name = contractor.user.get_full_name().strip() or "Assigned professional"
+
+        # The list repository provides both annotations. Keep single-instance
+        # serialization accurate too, without assuming the fields are present.
+        if hasattr(booking, "contractor_rating_count") and hasattr(
+            booking, "contractor_average_rating"
+        ):
+            count = booking.contractor_rating_count or 0
+            average = booking.contractor_average_rating
+        else:
+            stats = contractor_reviews().filter(
+                booking__contractor_id=booking.contractor_id
+            ).aggregate(average=Avg("rating"), review_count=Count("pk"))
+            count = stats["review_count"] or 0
+            average = stats["average"]
+
+        return {
+            "name": name,
+            "category": booking.service.category.name,
+            "average_rating": (
+                round(float(average), 1)
+                if count > 0 and average is not None
+                else None
+            ),
+            "rating_count": count,
+            "acceptance_status": (
+                "PENDING" if booking.status == Booking.Status.ASSIGNED
+                else "ACCEPTED"
+            ),
+        }
 
     # =====================================================
     # CONTRACTOR REASSIGNMENT STATUS

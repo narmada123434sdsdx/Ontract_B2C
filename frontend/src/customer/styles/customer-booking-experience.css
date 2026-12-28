@@ -1,0 +1,48 @@
+/* Isolated styles, preserving existing Ontract payment and booking controls. */
+.oc-be-address{display:grid;gap:8px;min-width:0;margin-bottom:12px;color:#173d32}
+.oc-be-address label{font-size:13px;font-weight:700;margin:3px 0 0}
+.oc-be-address :is(input:not([type=hidden]),textarea){width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #d5e2da;border-radius:9px;background:white;color:#173d32;font:inherit;min-width:0;min-height:40px}
+.oc-be-address textarea{resize:vertical;min-height:68px}
+.oc-be-address :is(input,textarea):focus,.oc-be-booking-select select:focus{outline:2px solid #8cb7a3;outline-offset:1px}
+.oc-be-address-source{display:flex;align-items:center;gap:10px;background:#edf6f0;border:1px solid #dae9de;border-radius:11px;padding:12px}
+.oc-be-address-source>div{display:grid;gap:4px;min-width:0;flex:1;overflow-wrap:anywhere}
+.oc-be-address-source strong{font-size:13px;color:#07533f}.oc-be-address-source small{font-size:12px;color:#577365;line-height:1.4}
+.oc-be-source-pin{font-size:26px;color:#07533f}
+.oc-be-link{border:0;background:transparent;color:#075440;font-weight:700;font-size:12px;cursor:pointer;padding:6px;white-space:nowrap}
+.oc-be-muted{color:#61766b;font-size:12px;line-height:1.5}
+.oc-be-address-error{color:#a33b2f;font-size:12px}
+.oc-be-confirmation{width:min(510px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #dae5dd;border-radius:19px;background:#fff;color:#173d32;box-shadow:0 24px 70px #183b3150;overflow:auto;font:inherit;box-sizing:border-box}
+.oc-be-confirmation::backdrop{background:#15362c85;backdrop-filter:blur(2px)}
+.oc-be-confirm-hero{position:relative;text-align:center;background:#e8f3e9;padding:24px 25px 18px}
+.oc-be-dismiss{position:absolute;right:12px;top:11px;width:33px;height:33px;border:0;border-radius:50%;background:#fff;color:#305c4b;font-size:22px;cursor:pointer}
+.oc-be-success-mark{display:grid;place-items:center;margin:0 auto 10px;width:55px;height:55px;border-radius:50%;background:#075440;color:white;font-size:28px;font-weight:700}
+.oc-be-confirm-hero h2{margin:7px 0 8px;font-size:23px;color:#123e31}.oc-be-confirm-hero p{margin:0 auto;max-width:370px;font-size:13px;line-height:1.5;color:#5d7768}
+.oc-be-confirm-reference{display:grid;gap:4px;margin:13px auto 0;max-width:290px;border:1px solid #d7e8db;background:#ffffffcc;border-radius:10px;padding:10px;color:#075440;overflow-wrap:anywhere}
+.oc-be-confirm-reference small{font-size:11px;color:#5e7769}
+.oc-be-confirm-content{padding:18px 22px 22px;display:grid;gap:10px}.oc-be-confirm-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.oc-be-confirm-heading h3{margin:0;font-size:16px}.oc-be-confirm-heading span{font-size:12px;color:#61786a}
+.oc-be-confirm-line{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #e5eee7;font-size:13px;align-items:start}
+.oc-be-confirm-line>div{display:grid;gap:4px;min-width:0}.oc-be-confirm-line small{font-size:12px;color:#61766b}
+.oc-be-booking-ids{white-space:normal;overflow-wrap:anywhere}.oc-be-confirm-total{font-size:16px;color:#075440}
+.oc-be-confirm-address{padding:10px 12px;border:1px solid #e2ece4;border-radius:9px;background:#f7faf7;overflow-wrap:anywhere}.oc-be-confirm-address small{color:#61766b;font-size:12px}.oc-be-confirm-address p{margin:4px 0;font-size:13px}
+.oc-be-confirm-actions{display:grid;grid-template-columns:1fr auto;gap:9px}
+.oc-be-primary,.oc-be-secondary{font:inherit;font-weight:700;font-size:13px;cursor:pointer;border:1px solid #d5e1da;border-radius:10px;min-height:41px;padding:9px 14px;background:white;color:#075440}
+.oc-be-primary{background:#075440;color:#fff;border-color:#075440}.oc-be-primary:disabled,.oc-be-secondary:disabled,.oc-be-link:disabled{opacity:.5;cursor:default}
+.oc-be-tracking{max-width:850px;margin:18px auto 24px;padding:20px;border:1px solid #dbe6df;border-radius:16px;background:#fff;color:#193e33;box-sizing:border-box}
+.oc-be-tracking-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.oc-be-tracking-head h2{margin:0;font-size:21px}.oc-be-tracking-head p{margin:5px 0;color:#687c70;font-size:12px;line-height:1.5}
+.oc-be-booking-select{display:grid;gap:6px;font-size:13px;font-weight:700;margin:10px 0 14px}
+.oc-be-booking-select select{width:100%;padding:10px;border:1px solid #d5e1d9;border-radius:9px;background:#fff;font:inherit;color:#173d32}
+.oc-be-tracking-summary{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f1f7f2;border-radius:10px;padding:12px;margin:8px 0}
+.oc-be-tracking-summary>div{display:grid;gap:4px;min-width:0}.oc-be-tracking-summary small{font-size:12px;color:#667d70}.oc-be-tracking-summary strong{overflow-wrap:anywhere}
+.oc-be-status{background:#dceede;color:#075640;border-radius:999px;padding:6px 10px;font-size:11px;font-weight:700;white-space:normal;text-align:center}
+.oc-be-cancelled{background:#fae7e2;color:#963e30}.oc-be-cancel-message{margin:16px 4px;color:#963e30;font-size:13px}
+.oc-be-timeline{list-style:none;margin:16px 0;padding:0 6px;display:grid;gap:0}
+.oc-be-timeline li{display:flex;gap:12px;position:relative;align-items:flex-start;padding-bottom:19px;min-height:46px}
+.oc-be-timeline li:not(:last-child)::after{content:"";position:absolute;left:12px;top:24px;bottom:0;border-left:2px solid #e0e9e2}
+.oc-be-timeline li.done:not(:last-child)::after{border-color:#92bba2}
+.oc-be-step-marker{flex:0 0 26px;width:26px;height:26px;border:2px solid #d5e3d8;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;background:white;color:#075440;font-size:13px;z-index:1}
+.oc-be-timeline li.done .oc-be-step-marker{background:#075440;border-color:#075440;color:white}.oc-be-timeline li.current .oc-be-step-marker{border-color:#075440;background:#e8f3e9}.oc-be-timeline li.upcoming{color:#7f8c84}
+.oc-be-timeline li>span:last-child{display:grid;gap:3px;padding-top:2px;font-size:13px}.oc-be-timeline li small{color:#76877c;font-size:11px}
+.oc-be-tracking-address{padding-top:11px;border-top:1px solid #e3ece5;color:#61766b;font-size:12px;overflow-wrap:anywhere;margin:0}
+@media(max-width:600px){.oc-be-tracking{padding:14px;margin:12px 8px 18px}.oc-be-tracking-head{align-items:flex-start;flex-wrap:wrap}.oc-be-tracking-summary{align-items:flex-start}.oc-be-confirm-content{padding:14px 16px 17px}.oc-be-confirm-hero{padding:20px 18px 16px}.oc-be-confirm-actions{grid-template-columns:1fr}.oc-be-address-source{padding:9px;gap:6px}}

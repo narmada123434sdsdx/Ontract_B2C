@@ -1,0 +1,87 @@
+﻿/* Booking progress: a vertical stepper. Everything is scoped to .booking-tracking. */
+.booking-tracking {
+  --bt-forest: #0c4a38;
+  --bt-deep: #06291f;
+  --bt-lime: #c8f169;
+  --bt-line: #dfe8e3;
+  --bt-muted: #5b6d65;
+
+  width: 100%;
+  background: #fff;
+  border: 1px solid var(--bt-line);
+  border-radius: 22px;
+  padding: 24px;
+  color: #12241d;
+}
+.booking-tracking *, .booking-tracking *::before, .booking-tracking *::after { box-sizing: border-box; }
+
+.booking-tracking > header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.booking-tracking > header h1 { margin: 0; font-size: 1.4rem; line-height: 1.2; color: var(--bt-deep); }
+
+.booking-tracking .outline {
+  border: 0; border-radius: 999px; padding: 9px 18px; background: none;
+  color: var(--bt-forest); font-weight: 700; cursor: pointer;
+  box-shadow: inset 0 0 0 2px var(--bt-forest);
+}
+.booking-tracking .outline:hover:not(:disabled) { background: #e9f2ed; }
+.booking-tracking .outline:disabled { opacity: 0.6; cursor: not-allowed; }
+.booking-tracking :focus-visible { outline: 3px solid var(--bt-forest); outline-offset: 2px; }
+
+/* Current status message */
+.booking-tracking > header + p {
+  margin: 16px 0 0; padding: 14px 16px; border-radius: 14px;
+  background: #e9f2ed; color: var(--bt-deep); font-weight: 500;
+}
+
+.booking-tracking .payment-test-notice,
+.booking-tracking .payment-feedback {
+  margin: 12px 0 0; padding: 12px 16px; border-radius: 14px;
+  background: #fff4d6; color: #6b4a00; font-size: 0.92rem;
+}
+
+/* Contractor contact */
+.booking-tracking .tracking-contact {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;
+  margin-top: 16px; padding: 14px 16px; border: 1px solid var(--bt-line); border-radius: 14px;
+}
+.booking-tracking .tracking-contact strong { flex-basis: 100%; font-size: 1rem; }
+.booking-tracking .tracking-contact a { color: var(--bt-forest); font-weight: 600; text-decoration: none; }
+.booking-tracking .tracking-contact a:hover { text-decoration: underline; }
+
+/* Steps */
+.booking-tracking > ol { list-style: none; margin: 22px 0 0; padding: 0; }
+.booking-tracking > ol > li {
+  position: relative; display: flex; align-items: center; gap: 14px;
+  padding: 10px 0; color: var(--bt-muted); font-weight: 600;
+}
+.booking-tracking > ol > li:not(:last-child)::after {
+  content: ""; position: absolute; left: 16px; top: calc(50% + 17px);
+  height: calc(100% - 34px); width: 2px; background: var(--bt-line);
+}
+.booking-tracking > ol > li.done:not(:last-child)::after { background: var(--bt-forest); }
+
+.booking-tracking > ol > li > span {
+  position: relative; z-index: 1; flex: none; display: grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--bt-line); color: var(--bt-muted); font-weight: 700;
+}
+.booking-tracking > ol > li.done { color: var(--bt-deep); }
+.booking-tracking > ol > li.done > span { background: var(--bt-forest); border-color: var(--bt-forest); color: #fff; }
+.booking-tracking > ol > li[aria-current="step"] { color: var(--bt-deep); }
+.booking-tracking > ol > li[aria-current="step"] > span {
+  border-color: var(--bt-forest); color: var(--bt-forest);
+  box-shadow: 0 0 0 4px #dcefe5;
+}
+
+.booking-tracking > ol > li > small {
+  margin-left: auto; padding: 3px 12px; border-radius: 999px;
+  background: #eef3f0; color: var(--bt-muted); font-size: 0.78rem; font-weight: 700;
+}
+.booking-tracking > ol > li.done > small { background: var(--bt-lime); color: var(--bt-deep); }
+.booking-tracking > ol > li[aria-current="step"] > small { background: #dcefe5; color: var(--bt-forest); }
+
+@media (max-width: 520px) {
+  .booking-tracking { padding: 18px; border-radius: 18px; }
+}

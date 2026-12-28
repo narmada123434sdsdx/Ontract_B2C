@@ -5,7 +5,7 @@ import "../styles/cart.css";
 
 export default function CartPage({
   items, unavailable, loading, user, rupees, busy,
-  remove, clearUnavailable, continueShopping, signIn, submit
+  remove, clearUnavailable, continueShopping, signIn, submit, location
 }) {
   const [selections,setSelections] = useState({});
   const [expanded,setExpanded] = useState({});
@@ -95,7 +95,7 @@ export default function CartPage({
           </article>)}
         </section>)}
         {!!items.length&&user&&<article className="cart-address">
-          <ServiceAddress saved={user.saved_address} busy={busy} />
+          <ServiceAddress key={user.id} saved={user.saved_address} location={location} busy={busy} />
           <label>Mobile number<input name="phone" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} required disabled={busy}/></label>
           <small>Same address for all services.</small>
         </article>}

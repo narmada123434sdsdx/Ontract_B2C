@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import LocationSelector, { useCustomerLocation } from "./LocationSelector";
+import LocationSelector from "./LocationSelector";
 import "../styles/customer-profile.css";
 import "../styles/customer-search.css";
 
@@ -226,12 +226,11 @@ function ServiceSearchDialog({
 }
 
 export default function CustomerNavbar({
-  user, setPage, setError, search = "", setSearch = () => {},
+  user, location, setPage, setError, search = "", setSearch = () => {},
   page = "home", onHome, onProfile, busy = false,
   categories = [], services = [], cartCount = 0, cartItems = [], openCart,
   onCatalogSearch, loading = false, catalogError = "", onRetry,
 }) {
-  const location = useCustomerLocation(user);
   const [searchOpen, setSearchOpen] = useState(false);
   const closeSearch = React.useCallback(() => setSearchOpen(false), []);
 

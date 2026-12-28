@@ -1,5 +1,6 @@
 import React from "react";
-import BookingTracking from "./BookingTracking";
+import "../styles/customer-contractor-details.css";
+import "../styles/customer-booking-tracking.css";
 
 // =========================================================
 // BOOKING REFERENCES
@@ -371,6 +372,404 @@ function PaymentAction({
 }
 
 // =========================================================
+// ASSIGNED PROFESSIONAL
+// =========================================================
+
+function ContractorDetails({ booking }) {
+  const visibleStatuses = ["ASSIGNED", "IN_PROGRESS", "SERVICE_COMPLETED", "PAID", "COMPLETED"];
+  const details = booking.assigned_contractor;
+  if (!visibleStatuses.includes(booking.status) || !details ||
+      typeof details.name !== "string" || !details.name.trim()) return null;
+
+  const name = details.name.trim();
+  const initials = name.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]?.toUpperCase() || "").join("");
+  const count = Number(details.rating_count);
+  const rating = Number(details.average_rating);
+  const hasRating = details.average_rating != null &&
+    Number.isInteger(count) && count > 0 && Number.isFinite(rating) && rating >= 1 && rating <= 5;
+  const accepted = details.acceptance_status === "ACCEPTED";
+
+  // The existing backend only supplies contractor_contact after acceptance.
+  // Additionally restrict the call UI to an active, not already paid/closed job.
+  const canContact = accepted && ["IN_PROGRESS", "SERVICE_COMPLETED"].includes(booking.status);
+  const phone = canContact && typeof booking.contractor_contact?.phone === "string"
+    ? booking.contractor_contact.phone.replace(/[\s()-]/g, "")
+    : "";
+  const canCall = /^\+?[0-9]{7,15}$/.test(phone);
+
+  return (
+    <section className="oc-contractor-card" aria-label="Assigned contractor details">
+      <div className="oc-contractor-heading">
+        <h2>Your assigned contractor</h2>
+        <span className={"oc-contractor-status" + (accepted ? " is-accepted" : "")}>
+          {accepted ? "Accepted" : "Awaiting acceptance"}
+        </span>
+      </div>
+      <div className="oc-contractor-body">
+        <div className="oc-contractor-avatar" aria-hidden="true">{initials || "P"}</div>
+        <div className="oc-contractor-info">
+          <h3>{name}</h3>
+          <p>{details.category || booking.service_name}</p>
+          {hasRating ? (
+            <p className="oc-contractor-rating">
+              <span aria-hidden="true">★</span> <strong>{rating.toFixed(1)} / 5</strong>
+              <span>({count} {count === 1 ? "review" : "reviews"})</span>
+            </p>
+          ) : (
+            <p className="oc-contractor-rating">
+              {details.rating_count != null && count === 0 ? "No ratings yet" : "Rating not available"}
+            </p>
+          )}
+        </div>
+        {canCall && (
+          <a className="oc-contractor-call" href={"tel:" + phone}>Call contractor</a>
+        )}
+      </div>
+      {!accepted && (
+        <p className="oc-contractor-note">Contact details become available after the contractor accepts your booking.</p>
+      )}
+      {canContact && !canCall && (
+        <p className="oc-contractor-note">A contact number is not available. Please contact support for assistance.</p>
+      )}
+    </section>
+  );
+}
+
+// =========================================================
+// COMPACT CUSTOMER TRACKING
+// =========================================================
+
+const TRACKING_STATUS = {
+  PENDING: ["Booking requested", "We’re waiting for your booking to be confirmed."],
+  CONFIRMED: ["Booking confirmed", "We’re finding a contractor for you."],
+  ASSIGNED: ["Contractor assigned", "Waiting for your contractor to accept the booking."],
+  IN_PROGRESS: ["Contractor accepted", "Your contractor has accepted the appointment."],
+  SERVICE_COMPLETED: ["Service completed", "Review the completed work and continue to payment."],
+  PAID: ["Payment recorded", "Your service is complete. You can review your payment and rate the service."],
+  COMPLETED: ["Booking completed", "Your booking has been closed."],
+  CANCELLED: ["Booking cancelled", "This booking is no longer active."],
+};
+
+function trackingInfo(booking) {
+  if (booking.status === "CONFIRMED" && booking.awaiting_reassignment) {
+    return ["Finding a new contractor", "We’re arranging another contractor for your appointment."];
+  }
+  if (booking.status === "SERVICE_COMPLETED" && booking.complaint?.status === "CORRECTION_SUBMITTED") {
+    return ["Correction ready for review", "Review the corrected work before accepting it and paying."];
+  }
+  if (booking.status === "SERVICE_COMPLETED" && booking.complaint && booking.complaint.status !== "CLOSED") {
+    return ["Service issue in progress", "Payment is paused until the reported issue is resolved."];
+  }
+  if (["SERVICE_COMPLETED", "PAID", "COMPLETED"].includes(booking.status) &&
+      booking.payment_status === "PAYMENT_REVIEW_REQUIRED") {
+    return ["Payment under review", "Your recorded payment needs verification."];
+  }
+  return TRACKING_STATUS[booking.status] || ["Status unavailable", "Refresh to check the latest booking information."];
+}
+
+function appointmentDate(value) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value || "Date unavailable";
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isNaN(date.getTime()) ? value :
+    new Intl.DateTimeFormat("en-IN", {day:"numeric", month:"short", year:"numeric", weekday:"short", timeZone:"UTC"}).format(date);
+}
+
+function appointmentTime(value) {
+  const match = /^(\d{2}):(\d{2})/.exec(String(value ?? ""));
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return "Time unavailable";
+  const hour = Number(match[1]);
+  return (hour % 12 || 12) + ":" + match[2] + (hour < 12 ? " AM" : " PM");
+}
+
+function appointmentDuration(value) {
+  const minutes = Number(value);
+  if (!Number.isInteger(minutes) || minutes < 1) return "";
+  return [Math.floor(minutes / 60) ? Math.floor(minutes / 60) + " hr" : "",
+    minutes % 60 ? minutes % 60 + " min" : ""].filter(Boolean).join(" ");
+}
+
+function trackingSteps(booking) {
+  const rank = ["PENDING", "CONFIRMED", "ASSIGNED", "IN_PROGRESS", "SERVICE_COMPLETED", "PAID", "COMPLETED"].indexOf(booking.status);
+  if (rank < 0) return [];
+  const paid = ["DEMO_PAID", "TEST_PAID", "PAID"].includes(booking.payment_status);
+  const rated = Number(booking.rating) >= 1 && Number(booking.rating) <= 5;
+  const settled = ["DEMO_SETTLED", "SETTLED"].includes(booking.settlement_status);
+  const stages = [
+    ["Booking requested", rank >= 0],
+    ["Admin confirmation", rank >= 1],
+    ["Contractor assignment", rank >= 2],
+    ["Contractor acceptance", rank >= 3],
+    ["Service completion", rank >= 4],
+    ["Customer payment", paid && rank >= 5],
+    ["Customer rating", rated],
+    ["Provider settlement", settled],
+  ];
+  const firstPending = stages.findIndex(([, done]) => !done);
+  return stages.map(([label, done], index) => ({
+    label, state: done ? "done" : index === firstPending && booking.status !== "COMPLETED" ? "current" : "upcoming",
+  }));
+}
+
+function TrackingStatus({ booking }) {
+  const [title, description] = trackingInfo(booking);
+  const cancelled = booking.status === "CANCELLED";
+  const steps = trackingSteps(booking);
+  const done = steps.filter(step => step.state === "done").length;
+
+  return (
+    <section className={"oc-track-state" + (cancelled ? " is-cancelled" : "")} aria-label="Current booking status">
+      <div className="oc-track-state-top">
+        <div>
+          <small>Current status</small>
+          <h2 aria-live="polite">{title}</h2>
+          <p>{description}</p>
+        </div>
+      </div>
+      {!!steps.length && (
+        <div className="oc-track-meter" role="progressbar" aria-label="Booking milestones completed" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}>
+          {steps.map(step => <span key={step.label} className={step.state} />)}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CompactTimeline({ booking }) {
+  const steps = trackingSteps(booking);
+  if (!steps.length) return null;
+  return (
+    <section className="oc-track-timeline" aria-label="Booking progress">
+      <h2>Booking progress</h2>
+      <ol>
+        {steps.map(({label, state}, index) => (
+          <li key={label} className={"oc-track-step " + state} aria-current={state === "current" ? "step" : undefined}>
+            <span className="oc-track-marker" aria-hidden="true">{state === "done" ? "✓" : index + 1}</span>
+            <span className="oc-track-step-label">{label}</span>
+            <span className="oc-track-step-state">{state === "done" ? "Done" : state === "current" ? "Pending" : booking.status === "COMPLETED" ? "Not recorded" : "Upcoming"}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+// =========================================================
+// CUSTOMER RESCHEDULING
+// Uses booking-specific availability (not catalog duration).
+// =========================================================
+
+function canRescheduleBooking(booking) {
+  return !!booking &&
+    ["PENDING", "CONFIRMED"].includes(booking.status) &&
+    booking.payment_status === "UNPAID" &&
+    !booking.assigned_contractor && !booking.contractor_contact;
+}
+
+function rescheduleDateInIndia(offset = 0) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(Date.now() + offset * 86400000).map(part => [part.type, part.value]));
+  return parts.year + "-" + parts.month + "-" + parts.day;
+}
+
+function rescheduleClock(value) {
+  const match = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(value ?? ""));
+  return match ? match[1] + ":" + match[2] + ":" + (match[3] || "00") : "";
+}
+
+function RescheduleDialog({ booking, eligible, busy, api, onClose, onDone }) {
+  const today = rescheduleDateInIndia();
+  const lastDay = rescheduleDateInIndia(30);
+  const originalDay = booking.scheduled_date;
+  const originalTime = booking.scheduled_time;
+  const [day, setDay] = React.useState(() =>
+    originalDay >= today && originalDay <= lastDay ? originalDay : today
+  );
+  const [time, setTime] = React.useState("");
+  const [revision, setRevision] = React.useState(0);
+  const [snapshot, setSnapshot] = React.useState(null);
+  const [slotError, setSlotError] = React.useState("");
+  const [saveError, setSaveError] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
+  const [saved, setSaved] = React.useState(null);
+  const dialogRef = React.useRef(null);
+  const saveLock = React.useRef(false);
+  const requestKey = [booking.id, originalDay, originalTime, day, revision].join("|");
+  const validDay = /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= today && day <= lastDay;
+  const endpoint = "bookings/" + booking.id + "/reschedule/";
+
+  React.useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, []);
+
+  React.useEffect(() => {
+    let current = true;
+    setSnapshot(null);
+    setTime("");
+    setSlotError("");
+    if (!eligible || !validDay || saved) return () => { current = false; };
+
+    api(endpoint + "?date=" + encodeURIComponent(day))
+      .then(result => {
+        if (!current) return;
+        if (String(result?.booking_id) !== String(booking.id) ||
+            result?.date !== day || !Array.isArray(result?.slots)) {
+          throw new Error("Could not read the available slots. Refresh and try again.");
+        }
+        if (result.scheduled_date !== originalDay ||
+            rescheduleClock(result.scheduled_time) !== rescheduleClock(originalTime)) {
+          throw new Error("Your appointment has changed. Close this window and refresh your bookings.");
+        }
+        setSnapshot({ key: requestKey, data: result });
+      })
+      .catch(error => {
+        if (current) setSlotError(error?.message || "Could not load availability.");
+      });
+    return () => { current = false; };
+  }, [api, endpoint, booking.id, requestKey, day, originalDay, originalTime, validDay, eligible, saved]);
+
+  const data = snapshot?.key === requestKey ? snapshot.data : null;
+  const slots = data?.slots.filter(slot =>
+    slot.available === true && /^\d{2}:\d{2}$/.test(slot.time)
+  ) || [];
+  const validSlot = eligible && validDay && slots.some(slot => slot.time === time);
+  const locked = busy || submitting;
+
+  function refreshSlots() {
+    setTime("");
+    setSnapshot(null);
+    setSaveError("");
+    setRevision(value => value + 1);
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (saveLock.current || locked || !validSlot || saved) return;
+    saveLock.current = true;
+    setSubmitting(true);
+    setSaveError("");
+    try {
+      const result = await api(endpoint, {
+        scheduled_date: day,
+        scheduled_time: time,
+        expected_scheduled_date: data.scheduled_date,
+        expected_scheduled_time: data.scheduled_time,
+      });
+      if (String(result?.booking_id) !== String(booking.id) ||
+          result?.scheduled_date !== day ||
+          rescheduleClock(result?.scheduled_time) !== rescheduleClock(time)) {
+        throw new Error("Could not confirm the new time. Refresh your bookings before trying again.");
+      }
+      setSaved(result);
+    } catch (error) {
+      setSaveError(error?.message || "Could not reschedule this appointment. Refresh and try again.");
+      setSnapshot(null);
+      setTime("");
+      setRevision(value => value + 1);
+    } finally {
+      saveLock.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  function close() {
+    if (submitting || saveLock.current) return;
+    if (saved) onDone();
+    else onClose();
+  }
+
+  return (
+    <dialog ref={dialogRef} className="oc-reschedule-dialog" aria-labelledby="oc-reschedule-title"
+      onCancel={event => { event.preventDefault(); close(); }}>
+      <div className="oc-reschedule-header">
+        <div>
+          <small>{bookingReference(booking)}</small>
+          <h2 id="oc-reschedule-title">{saved ? "Booking rescheduled" : "Reschedule booking"}</h2>
+          <p>{booking.service_name}</p>
+        </div>
+        <button type="button" className="oc-reschedule-close" aria-label="Close reschedule dialog"
+          onClick={close} disabled={submitting}>×</button>
+      </div>
+
+      {saved ? (
+        <div className="oc-reschedule-success">
+          <span className="oc-reschedule-check" aria-hidden="true">✓</span>
+          <p role="status">Your new appointment has been saved.</p>
+          <div className="oc-reschedule-current">
+            <small>New appointment</small>
+            <strong>{appointmentDate(saved.scheduled_date)} · {appointmentTime(saved.scheduled_time)}</strong>
+          </div>
+          <p className="oc-reschedule-note">Your booking reference, service price and payment details are unchanged.</p>
+          <button type="button" className="primary" onClick={close}>Done</button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="oc-reschedule-body">
+          <div className="oc-reschedule-current">
+            <small>Current appointment</small>
+            <strong>{appointmentDate(originalDay)} · {appointmentTime(originalTime)}</strong>
+          </div>
+          {!eligible ? (
+            <p className="oc-reschedule-error" role="alert">
+              This booking can no longer be rescheduled. Close to view the latest status.
+            </p>
+          ) : (
+            <>
+              <label className="oc-reschedule-date">
+                <strong>New service date (IST)</strong>
+                <input type="date" value={day} min={today} max={lastDay} required disabled={locked}
+                  onChange={event => {
+                    setDay(event.target.value);
+                    setTime("");
+                    setSnapshot(null);
+                    setSaveError("");
+                  }} />
+              </label>
+              <div className="oc-reschedule-slot-heading">
+                <strong>Available time slots</strong>
+                <button type="button" className="oc-reschedule-refresh" disabled={locked || !validDay}
+                  onClick={refreshSlots}>Refresh slots</button>
+              </div>
+              {!validDay ? (
+                <p className="oc-reschedule-note">Choose a date within the next 30 days.</p>
+              ) : slotError ? (
+                <p className="oc-reschedule-error" role="alert">{slotError}</p>
+              ) : !data ? (
+                <p className="oc-reschedule-note" role="status">Checking availability…</p>
+              ) : slots.length ? (
+                <div className="oc-reschedule-slots" aria-label="Available arrival times">
+                  {slots.map(slot => (
+                    <button type="button" key={slot.time} className={"oc-reschedule-slot" + (time === slot.time ? " selected" : "")}
+                      aria-pressed={time === slot.time} disabled={locked}
+                      onClick={() => { setTime(slot.time); setSaveError(""); }}>
+                      {appointmentTime(slot.time)}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="oc-reschedule-note" role="status">No free non-overlapping slots on this date. Choose another date.</p>
+              )}
+              {data && <small className="oc-reschedule-note">
+                Estimated service duration: {appointmentDuration(data.duration_minutes)}.
+                Availability will be checked again when a contractor is assigned.
+              </small>}
+              {saveError && <p className="oc-reschedule-error" role="alert">{saveError}</p>}
+              <div className="oc-reschedule-actions">
+                <button type="submit" className="primary" disabled={!validSlot || locked}>
+                  {submitting ? "Saving…" : "Confirm reschedule"}
+                </button>
+                <button type="button" className="outline" onClick={close} disabled={submitting}>Cancel</button>
+              </div>
+            </>
+          )}
+        </form>
+      )}
+    </dialog>
+  );
+}
+
+// =========================================================
 // MY BOOKINGS
 // =========================================================
 
@@ -388,8 +787,12 @@ export default function MyBookings({
   setError,
   trackingId,
   setTrackingId,
+  bookingLastUpdated,
+  bookingAutoRefreshFailed = false,
 }) {
-  const tracked = bookings.find((booking) => booking.id === trackingId);
+  // Booking API receipts can use string IDs while the list uses numbers.
+  const tracked = trackingId == null ? undefined :
+    bookings.find((booking) => String(booking.id) === String(trackingId));
 
   const [downloadingId, setDownloadingId] = React.useState(null);
 
@@ -398,6 +801,11 @@ export default function MyBookings({
   const [complaintText, setComplaintText] = React.useState("");
   const [complaintPhotos, setComplaintPhotos] = React.useState([]);
   const complaintPhotoInput = React.useRef(null);
+  const [rescheduleTarget, setRescheduleTarget] = React.useState(null);
+  const liveRescheduleBooking = rescheduleTarget && bookings.find(
+    booking => String(booking.id) === String(rescheduleTarget.id)
+  );
+
 
   async function handleReceipt(booking) {
     if (receiptLock.current) return;
@@ -458,217 +866,248 @@ export default function MyBookings({
   }
 
   return (
-    <section className="booking-page">
-      <div className="section-label">YOUR ACCOUNT</div>
-
-      {tracked ? (
-        <button
-          type="button"
-          className="outline"
-          disabled={busy}
-          onClick={() => setTrackingId(null)}
-        >
-          Back to my bookings
-        </button>
-      ) : (
-        <>
-          <h1>My bookings</h1>
-
-          <p className="muted">
-            Track your service requests, schedules and payments.
-          </p>
-        </>
+    <section className={"booking-page oc-bookings-page" + (tracked ? " is-tracking" : "")}>
+      <div className="oc-bookings-toolbar">
+        <div className="oc-bookings-title">
+          {tracked && (
+            <button type="button" className="oc-track-back" disabled={busy}
+              onClick={() => { setTrackingId(null); window.scrollTo(0, 0); }}>
+              ← My bookings
+            </button>
+          )}
+          <h1>{tracked ? "Track booking" : "My bookings"}</h1>
+          {!tracked && <p>Track your service requests, schedules and payments.</p>}
+        </div>
+        <div className="oc-bookings-refresh">
+          <button type="button" className="outline" disabled={busy} onClick={loadBookings}>Refresh status</button>
+          <small>{busy ? "Updates paused" : bookingAutoRefreshFailed ? "Refresh failed · retrying" :
+            bookingLastUpdated != null ? "Updated " + new Date(bookingLastUpdated).toLocaleTimeString("en-IN", {
+              hour: "numeric", minute: "2-digit",
+            }) : "Auto-updates every 10 seconds"}</small>
+        </div>
+      </div>
+      {bookingAutoRefreshFailed && (
+        <p className="oc-track-warning" role="status">Showing the last received status. Refresh to check again.</p>
       )}
 
-      {!bookings.length ? (
-        <div className="empty">
-          No bookings yet.
-          <button
-            type="button"
-            className="primary"
-            onClick={() => setPage("home")}
-          >
-            Explore services
-          </button>
-        </div>
-      ) : (
-        (tracked ? [tracked] : bookings).map((booking) => (
-          <article className="booking-row" key={booking.id}>
-            <div>
-              <small>
-                {bookingReference(booking)}
-
-                {orderReference(booking) && (
-                  <>
-                    {" · "}
-                    {orderReference(booking)}
-                  </>
-                )}
-              </small>
-
-              <h3>{booking.service_name}</h3>
-
-              <p>
-                {booking.scheduled_date}
-                {" · "}
-                {String(booking.scheduled_time ?? "").slice(0, 5)}
-                {" · "}
-                {booking.address}
-              </p>
+      <div className={tracked ? "oc-bookings-layout" : "oc-bookings-list"}>
+        {tracked && <TrackingStatus booking={tracked} />}
+        {tracked && <CompactTimeline booking={tracked} />}
+        <div className="oc-track-sidebar">
+          {!bookings.length ? (
+            <div className="empty">
+              No bookings yet.
+              <button
+                type="button"
+                className="primary"
+                onClick={() => setPage("home")}
+              >
+                Explore services
+              </button>
             </div>
+          ) : (
+            (tracked ? [tracked] : bookings).map((booking) => (
+              <article className="booking-row oc-booking-summary" key={booking.id}>
+                <div className="oc-booking-info">
+                  <small className="oc-booking-reference">
+                    {bookingReference(booking)}
 
-            <div>
-              <span className={"status " + booking.status.toLowerCase()}>
-                {booking.status.replaceAll("_", " ")}
-              </span>
+                    {orderReference(booking) && (
+                      <>
+                        {" · "}
+                        {orderReference(booking)}
+                      </>
+                    )}
+                  </small>
 
-              <strong>{rupees(booking.price)}</strong>
-
-              {!tracked && (
-                <button
-                  type="button"
-                  className="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setTrackingId(booking.id);
-
-                    window.scrollTo(0, 0);
-                  }}
-                >
-                  Track booking
-                </button>
-              )}
-
-              <PaymentAction
-                booking={booking}
-                busy={busy}
-                paymentState={paymentState}
-                payBooking={payBooking}
-                recoverBookingPayment={recoverBookingPayment}
-              />
-
-              {booking.status === "SERVICE_COMPLETED" && !booking.complaint && (
-                <button
-                  type="button"
-                  className="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setComplaintId(booking.id);
-                    setError("");
-                  }}
-                >
-                  Report an issue
-                </button>
-              )}
-
-              {booking.complaint && (
-                <div className="booking-complaint">
-                  <strong>Work issue: {booking.complaint.status.replaceAll("_", " ").toLowerCase()}</strong>
-                  <p>{booking.complaint.description}</p>
-                  {booking.complaint.admin_note && <p><b>Correction requested:</b> {booking.complaint.admin_note}</p>}
-                  {booking.complaint.photos?.length > 0 && (
-                    <div className="complaint-photos">
-                      {booking.complaint.photos.map((photo, index) => <a key={photo} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Complaint photo ${index + 1}`} /></a>)}
+                  <h3>{booking.service_name}</h3>
+                  <div className="oc-booking-facts">
+                    <div>
+                      <small>Appointment</small>
+                      <strong>{appointmentDate(booking.scheduled_date)} · {appointmentTime(booking.scheduled_time)}</strong>
+                      {appointmentDuration(booking.duration_minutes ?? booking.booked_duration_minutes) && (
+                        <small className="oc-booking-duration">Est. {appointmentDuration(booking.duration_minutes ?? booking.booked_duration_minutes)}</small>
+                      )}
                     </div>
-                  )}
-                  {booking.complaint.status === "OPEN" && <small>Our admin team is reviewing this issue. Payment is paused.</small>}
-                  {booking.complaint.status === "SENT_TO_CONTRACTOR" && <small>The contractor has been asked to correct the work. Payment is paused.</small>}
-                  {booking.complaint.status === "CORRECTION_SUBMITTED" && (
-                    <>
-                      <small>The contractor says the correction is complete. Review it before paying.</small>
-                      <button type="button" className="primary" disabled={busy} onClick={() => acceptCorrection(booking)}>Accept corrected work</button>
-                      <button type="button" className="outline" disabled={busy} onClick={() => { setComplaintId(booking.id); setComplaintText(""); }}>Still not satisfied</button>
-                    </>
-                  )}
-                  {booking.complaint.status === "CLOSED" && <small>You accepted the corrected work. Payment is available above.</small>}
+                    <div>
+                      <small>Service address</small>
+                      <p>{booking.address || "Address unavailable"}</p>
+                    </div>
+                  </div>
                 </div>
-              )}
 
-              {complaintId === booking.id && (
-                <div className="booking-complaint-form">
-                  <label>
-                    Describe what needs to be fixed
-                    <textarea maxLength={2000} value={complaintText} onChange={(event) => setComplaintText(event.target.value)} />
-                  </label>
-                  <label>
-                    Add photos (up to 5, JPEG/PNG/WebP, max 5 MB each)
-                    <input
-                      ref={complaintPhotoInput}
-                      className="complaint-photo-input"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      multiple
-                      onChange={(event) => setComplaintPhotos(Array.from(event.target.files || []).slice(0, 5))}
-                    />
-                    <button type="button" className="outline complaint-photo-picker" onClick={() => complaintPhotoInput.current?.click()}>
-                      Choose photos
-                    </button>
-                    <small>{complaintPhotos.length ? complaintPhotos.map((file) => file.name).join(", ") : "No photos selected"}</small>
-                  </label>
-                  <button type="button" className="primary" disabled={busy || !complaintText.trim()} onClick={() => submitComplaint(booking)}>Send to admin</button>
-                  <button type="button" className="outline" disabled={busy} onClick={() => setComplaintId(null)}>Cancel</button>
-                </div>
-              )}
-
-              {["PAID", "COMPLETED"].includes(booking.status) && (
-                <>
-                  <div className="payment-summary">
-                    <strong>{paymentLabel(booking)}</strong>
-
-                    {booking.receipt?.is_test_payment && (
-                      <small>No real money was charged.</small>
-                    )}
-
-                    {booking.status === "PAID" && (
-                      <small>Provider settlement pending</small>
-                    )}
+                <div className="oc-booking-actions">
+                  <div className="oc-booking-price">
+                    {!tracked && <span className={"status " + String(booking.status ?? "").toLowerCase()}>
+                      {trackingInfo(booking)[0]}
+                    </span>}
+                    <div><small>Service total</small><strong>{rupees(booking.price)}</strong></div>
                   </div>
 
-                  {booking.rating ? (
-                    <small>Rating: {booking.rating}/5</small>
-                  ) : (
+                  {!tracked && (
                     <button
                       type="button"
                       className="outline"
                       disabled={busy}
-                      onClick={() => reviewBooking(booking)}
+                      onClick={() => {
+                        setTrackingId(booking.id);
+
+                        window.scrollTo(0, 0);
+                      }}
                     >
-                      Rate service
+                      Track booking
                     </button>
                   )}
 
-                  {hasReceipt(booking) && (
+                  {canRescheduleBooking(booking) && (
+                    <button type="button" className="outline"
+                      disabled={busy} onClick={() => setRescheduleTarget(booking)}>
+                      Reschedule booking
+                    </button>
+                  )}
+
+                  <PaymentAction
+                    booking={booking}
+                    busy={busy}
+                    paymentState={paymentState}
+                    payBooking={payBooking}
+                    recoverBookingPayment={recoverBookingPayment}
+                  />
+
+                  {booking.status === "SERVICE_COMPLETED" && !booking.complaint && (
                     <button
                       type="button"
                       className="outline"
-                      disabled={busy || downloadingId !== null}
-                      onClick={() => handleReceipt(booking)}
+                      disabled={busy}
+                      onClick={() => {
+                        setComplaintId(booking.id);
+                        setError("");
+                      }}
                     >
-                      {downloadingId === booking.id
-                        ? "Preparing receipt..."
-                        : "Download Receipt (PDF)"}
+                      Report an issue
                     </button>
                   )}
-                </>
-              )}
 
-              {booking.status === "PENDING" && (
-                <button
-                  type="button"
-                  className="outline"
-                  disabled={busy}
-                  onClick={() => cancelBooking(booking)}
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          </article>
-        ))
-      )}
+                  {booking.complaint && (
+                    <div className="booking-complaint">
+                      <strong>Work issue: {booking.complaint.status.replaceAll("_", " ").toLowerCase()}</strong>
+                      <p>{booking.complaint.description}</p>
+                      {booking.complaint.admin_note && <p><b>Correction requested:</b> {booking.complaint.admin_note}</p>}
+                      {booking.complaint.photos?.length > 0 && (
+                        <div className="complaint-photos">
+                          {booking.complaint.photos.map((photo, index) => <a key={photo} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Complaint photo ${index + 1}`} /></a>)}
+                        </div>
+                      )}
+                      {booking.complaint.status === "OPEN" && <small>Our admin team is reviewing this issue. Payment is paused.</small>}
+                      {booking.complaint.status === "SENT_TO_CONTRACTOR" && <small>The contractor has been asked to correct the work. Payment is paused.</small>}
+                      {booking.complaint.status === "CORRECTION_SUBMITTED" && (
+                        <>
+                          <small>The contractor says the correction is complete. Review it before paying.</small>
+                          <button type="button" className="primary" disabled={busy} onClick={() => acceptCorrection(booking)}>Accept corrected work</button>
+                          <button type="button" className="outline" disabled={busy} onClick={() => { setComplaintId(booking.id); setComplaintText(""); }}>Still not satisfied</button>
+                        </>
+                      )}
+                      {booking.complaint.status === "CLOSED" && <small>You accepted the corrected work. Payment is available above.</small>}
+                    </div>
+                  )}
 
-      {tracked && (
-        <BookingTracking booking={tracked} refresh={loadBookings} busy={busy} />
+                  {complaintId === booking.id && (
+                    <div className="booking-complaint-form">
+                      <label>
+                        Describe what needs to be fixed
+                        <textarea maxLength={2000} value={complaintText} onChange={(event) => setComplaintText(event.target.value)} />
+                      </label>
+                      <label>
+                        Add photos (up to 5, JPEG/PNG/WebP, max 5 MB each)
+                        <input
+                          ref={complaintPhotoInput}
+                          className="complaint-photo-input"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          multiple
+                          onChange={(event) => setComplaintPhotos(Array.from(event.target.files || []).slice(0, 5))}
+                        />
+                        <button type="button" className="outline complaint-photo-picker" onClick={() => complaintPhotoInput.current?.click()}>
+                          Choose photos
+                        </button>
+                        <small>{complaintPhotos.length ? complaintPhotos.map((file) => file.name).join(", ") : "No photos selected"}</small>
+                      </label>
+                      <button type="button" className="primary" disabled={busy || !complaintText.trim()} onClick={() => submitComplaint(booking)}>Send to admin</button>
+                      <button type="button" className="outline" disabled={busy} onClick={() => setComplaintId(null)}>Cancel</button>
+                    </div>
+                  )}
+
+                  {["PAID", "COMPLETED"].includes(booking.status) && (
+                    <>
+                      <div className="payment-summary">
+                        <strong>{paymentLabel(booking)}</strong>
+
+                        {booking.receipt?.is_test_payment && (
+                          <small>No real money was charged.</small>
+                        )}
+
+                        {booking.status === "PAID" && (
+                          <small>Provider settlement pending</small>
+                        )}
+                      </div>
+
+                      {booking.rating ? (
+                        <small>Rating: {booking.rating}/5</small>
+                      ) : (
+                        <button
+                          type="button"
+                          className="outline"
+                          disabled={busy}
+                          onClick={() => reviewBooking(booking)}
+                        >
+                          Rate service
+                        </button>
+                      )}
+
+                      {hasReceipt(booking) && (
+                        <button
+                          type="button"
+                          className="outline"
+                          disabled={busy || downloadingId !== null}
+                          onClick={() => handleReceipt(booking)}
+                        >
+                          {downloadingId === booking.id
+                            ? "Preparing receipt..."
+                            : "Download Receipt (PDF)"}
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {booking.status === "PENDING" && (
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={busy}
+                      onClick={() => cancelBooking(booking)}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
+
+          {tracked && <ContractorDetails booking={tracked} />}
+        </div>
+      </div>
+      {rescheduleTarget && (
+        <RescheduleDialog key={rescheduleTarget.id}
+          booking={liveRescheduleBooking || rescheduleTarget}
+          eligible={canRescheduleBooking(liveRescheduleBooking)}
+          busy={busy} api={api}
+          onClose={() => setRescheduleTarget(null)}
+          onDone={() => {
+            setRescheduleTarget(null);
+            // The existing portal reloads the server list, including admin status.
+            loadBookings();
+          }} />
       )}
     </section>
   );
