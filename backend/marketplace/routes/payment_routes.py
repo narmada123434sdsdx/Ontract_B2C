@@ -261,6 +261,33 @@ def test_contractor_payout(request, pk):
 
 
 # =========================================================
+# ADMIN CONTRACTOR BATCH PAYOUT
+# =========================================================
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_contractor_batch_payout(request, pk):
+    # This URL carries a contractor ID, not a booking ID. Delegate all
+    # eligibility, amount, gateway-mode and settlement rules to the
+    # existing payment service used by test_contractor_payout.
+    from ..models import Contractor
+
+    try:
+        if not Contractor.objects.filter(pk=pk).exists():
+            raise RecordNotFound
+
+        result = payment_service.transfer_contractor_pending(
+            pk,
+            request.user,
+        )
+
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+
+    return Response(result)
+
+
+# =========================================================
 # EXISTING CUSTOMER REVIEW
 # =========================================================
 
@@ -275,9 +302,7 @@ def review_booking(request, pk):
     try:
         booking = payment_service.submit_review(
             pk,
-            account_service.customer_profile(
-                request.user
-            ),
+            account_service.customer_profile(request.user),
             serializer.validated_data,
         )
 

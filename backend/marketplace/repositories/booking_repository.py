@@ -3,8 +3,16 @@ import json
 import uuid
 
 from django.db import transaction
+from django.db.models import (
+    Avg,
+    Count,
+    FloatField,
+    IntegerField,
+    OuterRef,
+    Subquery,
+)
 
-from ..models import Booking, BookingOrder, calculate_commission
+from ..models import Booking, BookingOrder, Review, calculate_commission
 
 
 CATEGORY_PREFIXES = {
@@ -26,12 +34,43 @@ def category_prefix(service):
     return CATEGORY_PREFIXES.get(name, f"CAT{service.category_id}")
 
 
+def contractor_reviews():
+    """Reviews attributable to the contractor who fulfilled a paid/closed booking."""
+    return Review.objects.filter(
+        booking__status__in=(
+            Booking.Status.PAID,
+            Booking.Status.COMPLETED,
+        ),
+        rating__gte=1,
+        rating__lte=5,
+    )
+
+
 def customer_bookings(customer):
+    # Compute actual professional-level ratings in the bookings query, not
+    # by issuing a separate review query for every row during serialization.
+    ratings = (
+        contractor_reviews()
+        .filter(booking__contractor_id=OuterRef("contractor_id"))
+        .order_by()
+        .values("booking__contractor_id")
+        .annotate(average=Avg("rating"), review_count=Count("pk"))
+    )
     return (
         Booking.objects
         .filter(customer=customer)
-        .select_related("service", "contractor__user", "payment", "settlement", "review", "customer__user", "order")
+        .select_related("service", "service__category", "contractor__user", "payment", "settlement", "review", "customer__user", "order")
         .prefetch_related("assignment_history")
+        .annotate(
+            contractor_average_rating=Subquery(
+                ratings.values("average")[:1],
+                output_field=FloatField(),
+            ),
+            contractor_rating_count=Subquery(
+                ratings.values("review_count")[:1],
+                output_field=IntegerField(),
+            ),
+        )
         .order_by("-created_at")
     )
 

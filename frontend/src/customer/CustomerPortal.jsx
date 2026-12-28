@@ -16,6 +16,12 @@ import MyBookings from "./pages/MyBookings";
 import ServiceAddress from "./components/ServiceAddress";
 import CustomerProfile from "./pages/CustomerProfile";
 import CartPage from "./pages/CartPage";
+import { useCustomerLocation } from "./components/LocationSelector";
+import {
+  BookingConfirmation,
+  createCartConfirmation,
+  createSingleConfirmation,
+} from "./components/CustomerBookingExperience";
 import ServiceSlotPicker, { dateInIndia } from "./pages/ServiceSlotPicker";
 import BrowseServices from "./pages/BrowseServices";
 
@@ -36,6 +42,7 @@ const rupees = (value) => "₹" + Number(value).toLocaleString("en-IN");
 const CART_STORAGE = "ontract-customer-cart-v1";
 const CHECKOUT_STORAGE = "ontract-customer-checkout-v1";
 const MAX_CART_ITEMS = 10;
+const BOOKING_REFRESH_MS = 10_000;
 
 // =========================================================
 // NAVIGATION HELPERS
@@ -110,6 +117,8 @@ export default function CustomerPortal() {
   // =======================================================
 
   const user = useSelector((state) => state.customer.user);
+  // One location controller shared by the navbar and both booking forms.
+  const customerLocation = useCustomerLocation(user);
 
   const categories = useSelector((state) => state.customer.categories);
 
@@ -124,8 +133,14 @@ export default function CustomerPortal() {
     [dispatch],
   );
 
+  // All booking writers, including the existing Razorpay hook, invalidate
+  // older background responses before updating Redux.
+  const bookingDataRevision = useRef(0);
   const setBookings = useCallback(
-    (value) => dispatch(actions.setBookings(value)),
+    (value) => {
+      bookingDataRevision.current += 1;
+      dispatch(actions.setBookings(value));
+    },
     [dispatch],
   );
 
@@ -144,6 +159,10 @@ export default function CustomerPortal() {
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [bookingConfirmation, setBookingConfirmation] = useState(null);
+  useEffect(() => {
+    setBookingConfirmation(null);
+  }, [user?.id]);
 
   const [operationBusy, setBusy] = useState(false);
 
@@ -167,6 +186,13 @@ export default function CustomerPortal() {
     if (page !== "bookings" || !user) setTrackingId(null);
   }, [page, user]);
   const [bookingListState, setBookingListState] = useState("loading");
+  const [bookingLastUpdated, setBookingLastUpdated] = useState(null);
+  const [bookingAutoRefreshFailed, setBookingAutoRefreshFailed] = useState(false);
+
+  useEffect(() => {
+    setBookingLastUpdated(null);
+    setBookingAutoRefreshFailed(false);
+  }, [user?.id]);
 
   // =======================================================
   // SERVICE SLOT STATE
@@ -187,7 +213,23 @@ export default function CustomerPortal() {
   const checkoutLock = useRef(false);
 
   const bookingRequestId = useRef(0);
+  const bookingPollLock = useRef(null);
+  const bookingMutationCount = useRef(0);
   const catalogRequestId = useRef(0);
+
+  // Preserve the existing booking API calls from MyBookings. Only record
+  // when a write is in progress so a poll cannot apply a pre-write snapshot.
+  const bookingActionApi = useCallback(async (...args) => {
+    if (args[1] === undefined) return api(...args);
+    bookingMutationCount.current += 1;
+    bookingDataRevision.current += 1;
+    try {
+      return await api(...args);
+    } finally {
+      bookingMutationCount.current -= 1;
+      bookingDataRevision.current += 1;
+    }
+  }, []);
 
   const pendingBookings = useRef(false);
   const dialogRef = useRef(null);
@@ -378,7 +420,12 @@ export default function CustomerPortal() {
         return;
       }
 
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid bookings response.");
+      }
       setBookings(data);
+      setBookingLastUpdated(Date.now());
+      setBookingAutoRefreshFailed(false);
       setBookingListState("ready");
     } catch (requestError) {
       if (requestId === bookingRequestId.current) {
@@ -397,6 +444,71 @@ export default function CustomerPortal() {
       bookingRequestId.current += 1;
     };
   }, [page, user, refreshBookings]);
+
+  // =======================================================
+  // SILENT BOOKING STATUS REFRESH
+  // =======================================================
+
+  useEffect(() => {
+    if (page !== "bookings" || !user || sessionLoading || busy ||
+        bookingListState !== "ready") return;
+
+    let disposed = false;
+    let lastAttempt = Date.now();
+
+    async function pollBookings() {
+      if (disposed || document.visibilityState === "hidden" ||
+          bookingPollLock.current || bookingMutationCount.current > 0) return;
+
+      // Focus and visibility events can fire together; avoid duplicate calls.
+      const now = Date.now();
+      if (now - lastAttempt < BOOKING_REFRESH_MS - 100) return;
+      lastAttempt = now;
+      const token = {};
+      bookingPollLock.current = token;
+
+      const requestId = bookingRequestId.current;
+      const revision = bookingDataRevision.current;
+
+      function isCurrent() {
+        return !disposed &&
+          document.visibilityState !== "hidden" &&
+          bookingRequestId.current === requestId &&
+          bookingDataRevision.current === revision &&
+          bookingMutationCount.current === 0;
+      }
+
+      try {
+        const data = await api("bookings/");
+        // A late response must not replace a newer manual refresh, a
+        // completed payment/action, or another customer's booking history.
+        if (!isCurrent()) return;
+        if (!Array.isArray(data)) throw new Error("Invalid bookings response.");
+
+        setBookings(data);
+        setBookingLastUpdated(Date.now());
+        setBookingAutoRefreshFailed(false);
+      } catch {
+        // Keep the last received list visible. The next tick retries.
+        // Do not clear notices or show a full-page error during polling.
+        if (isCurrent()) setBookingAutoRefreshFailed(true);
+      } finally {
+        if (bookingPollLock.current === token) bookingPollLock.current = null;
+      }
+    }
+
+    const timer = window.setInterval(pollBookings, BOOKING_REFRESH_MS);
+    const resume = () => { void pollBookings(); };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+    };
+  }, [page, user, sessionLoading, busy, bookingListState, setBookings]);
 
   async function loadBookings() {
     if (!user) {
@@ -699,6 +811,8 @@ export default function CustomerPortal() {
         request_id: checkoutRef.current.request_id,
       });
 
+      // Display a receipt only after the booking API succeeds.
+      setBookingConfirmation(createCartConfirmation(result, data, cartItems, user.id));
       clearCart();
 
       await loadBookings();
@@ -951,6 +1065,7 @@ export default function CustomerPortal() {
         service: selected.id,
       });
 
+      setBookingConfirmation(createSingleConfirmation(booking, data, selected, user.id));
       setSelected(null);
 
       await loadBookings();
@@ -1040,6 +1155,7 @@ export default function CustomerPortal() {
     <>
       <CustomerNavbar
         user={user}
+        location={customerLocation}
         setPage={setPage}
         setError={setError}
         search={search}
@@ -1144,6 +1260,7 @@ export default function CustomerPortal() {
             ) : (
               <CartPage
                 items={cartItems}
+                location={customerLocation}
                 unavailable={loading ? 0 : cartIds.length - cartItems.length}
                 loading={loading || sessionLoading}
                 user={user}
@@ -1200,13 +1317,29 @@ export default function CustomerPortal() {
             payBooking={payBooking}
             paymentState={paymentState}
             reviewBooking={reviewBooking}
-            api={api}
+            api={bookingActionApi}
             loadBookings={loadBookings}
+            bookingLastUpdated={bookingLastUpdated}
+            bookingAutoRefreshFailed={bookingAutoRefreshFailed}
             setError={setError}
             recoverBookingPayment={recoverBookingPayment}
           />
         )}
       </main>
+
+      <BookingConfirmation
+        receipt={!busy && !dialogOpen && user?.id != null &&
+          bookingConfirmation?.ownerId === String(user.id) ? bookingConfirmation : null}
+        onClose={() => setBookingConfirmation(null)}
+        onViewBookings={() => {
+          const ids = bookingConfirmation?.bookingIds || [];
+          setBookingConfirmation(null);
+          // Reuse the existing MyBookings / BookingTracking workflow.
+          // For several appointments show the list; for one, open its tracking view.
+          setTrackingId(ids.length === 1 ? ids[0] : null);
+          openBookings();
+        }}
+      />
 
       {/* MOBILE CUSTOMER NAVIGATION AND FLOATING CART */}
 
@@ -1381,7 +1514,8 @@ export default function CustomerPortal() {
                     timeName="scheduled_time"
                   />
 
-                  <ServiceAddress saved={user?.saved_address} busy={busy} />
+                  <ServiceAddress key={user?.id} saved={user?.saved_address}
+                    location={customerLocation} busy={busy} />
 
                   <label>
                     Mobile number

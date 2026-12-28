@@ -1,0 +1,272 @@
+/* Ontract customer booking view. All rules are scoped to MyBookings. */
+.customer-portal .booking-page.oc-bookings-page {
+  --oc-track-green: #075440;
+  --oc-track-ink: #173b32;
+  --oc-track-muted: #5f746b;
+  --oc-track-line: #dce7e1;
+  --oc-track-wash: #edf6f0;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 0 94px;
+  min-width: 0;
+  color: var(--oc-track-ink);
+}
+.oc-bookings-page *, .oc-bookings-page *::before, .oc-bookings-page *::after { box-sizing: border-box; }
+.customer-portal .booking-page.oc-bookings-page .oc-bookings-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 18px;
+}
+.customer-portal .booking-page.oc-bookings-page h1 {
+  font-size: clamp(24px, 2.5vw, 34px);
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -.9px;
+  margin: 6px 0 0;
+}
+.customer-portal .booking-page.oc-bookings-page .oc-bookings-title p {
+  font-size: 13px;
+  color: var(--oc-track-muted);
+  margin: 7px 0 0;
+}
+.oc-bookings-page .oc-track-back {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--oc-track-green);
+  font-size: 13px;
+  font-weight: 700;
+}
+.oc-bookings-page .oc-bookings-refresh {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.customer-portal .booking-page.oc-bookings-page .oc-bookings-refresh .outline { padding: 8px 13px; min-height: 36px; font-size: 12px; }
+.customer-portal .booking-page.oc-bookings-page .oc-bookings-refresh small { font-size: 11px; color: var(--oc-track-muted); }
+.oc-bookings-page .oc-track-warning { font-size: 13px; color: #805214; background: #fff6e4; border-radius: 8px; padding: 10px 12px; }
+.oc-bookings-page .oc-bookings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+  grid-template-areas: "state sidebar" "timeline sidebar";
+  grid-template-rows: auto 1fr;
+  gap: 14px 18px;
+  align-items: start;
+}
+.oc-bookings-page .oc-track-sidebar { grid-area: sidebar; display: grid; gap: 14px; min-width: 0; }
+.oc-bookings-page .oc-track-state {
+  grid-area: state;
+  background: var(--oc-track-green);
+  border: 1px solid var(--oc-track-green);
+  border-radius: 16px;
+  padding: 18px 20px 16px;
+  color: #fff;
+}
+.oc-bookings-page .oc-track-state.is-cancelled { background: #774a3e; border-color: #774a3e; }
+.oc-bookings-page .oc-track-state-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.customer-portal .booking-page.oc-bookings-page .oc-track-state small { display: block; color: #cce7dc; font-size: 12px; font-weight: 600; }
+.customer-portal .booking-page.oc-bookings-page .oc-track-state.is-cancelled small { color: #f7dfd7; }
+.customer-portal .booking-page.oc-bookings-page .oc-track-state h2 {
+  color: #fff;
+  font-size: clamp(21px, 2.1vw, 27px);
+  line-height: 1.2;
+  letter-spacing: -.5px;
+  margin: 5px 0 7px;
+}
+.customer-portal .booking-page.oc-bookings-page .oc-track-state p { color: #e0f0e9; font-size: 13px; line-height: 1.45; margin: 0; }
+.customer-portal .booking-page.oc-bookings-page .oc-track-state.is-cancelled p { color: #fff; }
+.oc-bookings-page .oc-track-meter { display: flex; gap: 5px; margin: 17px 0 0; }
+.oc-bookings-page .oc-track-meter span { height: 5px; background: #ffffff35; flex: 1; border-radius: 8px; }
+.oc-bookings-page .oc-track-meter .done { background: #ccebcf; }
+.oc-bookings-page .oc-track-meter .current { background: #f1cf81; }
+.oc-bookings-page .oc-track-timeline {
+  grid-area: timeline;
+  padding: 16px 20px 17px;
+  border: 1px solid var(--oc-track-line);
+  border-radius: 16px;
+  background: #fff;
+}
+.customer-portal .booking-page.oc-bookings-page .oc-track-timeline h2 { font-size: 18px; line-height: 1.25; letter-spacing: -.25px; margin: 0 0 12px; }
+.oc-bookings-page .oc-track-timeline ol { list-style: none; padding: 0; margin: 0; }
+/* Original numbered booking status rows, in the compact tracking card. */
+.oc-bookings-page .oc-track-step {
+  display: grid;
+  grid-template-columns: 27px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 43px;
+  padding: 7px 2px;
+  border-bottom: 1px solid #e5ebe7;
+  font-size: 14px;
+}
+.oc-bookings-page .oc-track-step:last-child { border-bottom: 0; }
+.oc-bookings-page .oc-track-marker {
+  width: 27px; height: 27px; display: grid; place-items: center;
+  border-radius: 50%; font-size: 13px; font-weight: 600;
+  background: #edf1ee; color: #536b60;
+}
+.oc-bookings-page .oc-track-step.done .oc-track-marker {
+  background: var(--oc-track-green); color: #fff;
+}
+.oc-bookings-page .oc-track-step.current {
+  color: #995409; font-weight: 700;
+}
+.oc-bookings-page .oc-track-step.current .oc-track-marker {
+  background: #fff0cf; color: #945008;
+}
+.oc-bookings-page .oc-track-step.upcoming { color: var(--oc-track-ink); }
+.oc-bookings-page .oc-track-step-state { font-size: 11px; color: var(--oc-track-muted); text-align: right; }
+.oc-bookings-page .oc-track-step.done .oc-track-step-state { color: var(--oc-track-green); }
+.oc-bookings-page .oc-track-step.current .oc-track-step-state { font-weight: 700; color: #945008; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-summary {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(170px,.55fr);
+  margin: 0;
+  padding: 18px 20px;
+  gap: 14px 18px;
+  background: #fff;
+  border: 1px solid var(--oc-track-line);
+  border-radius: 16px;
+}
+.customer-portal .booking-page.oc-bookings-page.is-tracking .oc-booking-summary { grid-template-columns: minmax(0,1fr); gap: 13px; }
+.oc-bookings-page .oc-booking-info { min-width: 0; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-reference { color: var(--oc-track-muted); font-size: 11px; overflow-wrap: anywhere; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-summary h3 { font-size: 19px; line-height: 1.3; margin: 5px 0 12px; }
+.oc-bookings-page .oc-booking-facts { display: grid; gap: 11px; }
+.oc-bookings-page .oc-booking-facts > div { display: grid; gap: 3px; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-facts small { font-size: 11px; color: var(--oc-track-muted); }
+.oc-bookings-page .oc-booking-facts strong { font-size: 13px; font-weight: 650; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-facts p { font-size: 13px; line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-summary > .oc-booking-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.customer-portal .booking-page.oc-bookings-page.is-tracking .oc-booking-summary > .oc-booking-actions { border-top: 1px solid var(--oc-track-line); padding-top: 12px; }
+.oc-bookings-page .oc-booking-price { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.oc-bookings-page .oc-booking-price > div { display: grid; gap: 2px; text-align: right; margin-left: auto; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-price small { font-size: 11px; color: var(--oc-track-muted); }
+.oc-bookings-page .oc-booking-price strong { font-size: 20px; letter-spacing: -.4px; color: var(--oc-track-green); }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-price .status { font-size: 11px; padding: 6px 9px; border-radius: 7px; color: #77521a; background: #fff3d7; font-weight: 700; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-price .status:is(.confirmed,.in_progress,.service_completed,.paid,.completed) { color: var(--oc-track-green); background: var(--oc-track-wash); }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-price .status.cancelled { background: #fae8e4; color: #8e4438; }
+.customer-portal .booking-page.oc-bookings-page .oc-booking-actions :is(.outline,.primary) { min-height: 40px; font-size: 13px; padding: 9px 12px; white-space: normal; }
+.oc-bookings-page .oc-booking-actions :is(.booking-complaint,.booking-complaint-form,.customer-payment-action,.payment-summary) { min-width: 0; width: 100%; overflow-wrap: anywhere; }
+.oc-bookings-page .oc-booking-actions textarea { width: 100%; max-width: 100%; resize: vertical; }
+.oc-bookings-page .oc-booking-actions .customer-payment-action > button { width: 100%; }
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-card {
+  margin: 0; padding: 16px 18px; border-radius: 16px; border-color: var(--oc-track-line);
+}
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-heading { padding-bottom: 10px; gap: 6px; }
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-heading h2 { margin: 0; font-size: 16px; letter-spacing: -.2px; }
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-status { font-size: 10px; }
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-body { margin-top: 12px; gap: 10px; }
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-avatar { width: 46px; height: 46px; flex-basis: 46px; font-size: 17px; }
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-info h3 { font-size: 15px; margin: 0 0 2px; }
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-info p { font-size: 12px; margin-top: 2px; }
+.customer-portal .booking-page.oc-bookings-page .oc-contractor-note { font-size: 12px; line-height: 1.45; margin-top: 11px; padding-top: 9px; }
+.oc-bookings-page :is(button,a):focus-visible { outline: 2px solid #398564; outline-offset: 3px; }
+@media (max-width: 760px) {
+  .oc-bookings-page .oc-bookings-layout { grid-template-columns: minmax(0,1fr); grid-template-areas: "state" "sidebar" "timeline"; grid-template-rows: auto; gap: 12px; }
+  .oc-bookings-page .oc-track-sidebar { gap: 12px; }
+  .customer-portal .booking-page.oc-bookings-page .oc-booking-summary { grid-template-columns: minmax(0,1fr); padding: 15px; }
+  .customer-portal .booking-page.oc-bookings-page .oc-booking-actions { border-top: 1px solid var(--oc-track-line); padding-top: 11px; }
+  .oc-bookings-page .oc-track-state, .oc-bookings-page .oc-track-timeline { padding: 15px; }
+  .customer-portal .booking-page.oc-bookings-page .oc-contractor-card { padding: 15px; }
+  .customer-portal .booking-page.oc-bookings-page .oc-bookings-toolbar { align-items: flex-end; gap: 8px; }
+  .customer-portal .booking-page.oc-bookings-page .oc-bookings-refresh small { max-width: 135px; text-align: right; }
+}
+@media (max-width: 370px) {
+  .oc-bookings-page .oc-track-step { gap: 7px; padding-left: 6px; padding-right: 6px; }
+  .customer-portal .booking-page.oc-bookings-page .oc-bookings-toolbar { flex-wrap: wrap; }
+  .oc-bookings-page .oc-bookings-refresh { align-items: flex-start; }
+}
+
+/* Booking-specific reschedule dialog. Native top-layer modal keeps the
+   floating customer navigation from covering the date/slot controls. */
+.oc-bookings-page .oc-reschedule-dialog {
+  width: min(550px, calc(100% - 24px));
+  max-height: calc(100dvh - 28px);
+  border: 1px solid #dce7e1;
+  border-radius: 18px;
+  padding: 0;
+  overflow: auto;
+  color: #173b32;
+  background: #fff;
+  box-shadow: 0 24px 80px #143a3455;
+  box-sizing: border-box;
+}
+.oc-bookings-page .oc-reschedule-dialog::backdrop { background: #152f2899; backdrop-filter: blur(2px); }
+.oc-bookings-page .oc-reschedule-header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; background: #edf6f0; padding: 20px 22px 16px;
+  border-bottom: 1px solid #dce7e1;
+}
+.customer-portal .oc-bookings-page .oc-reschedule-header h2 {
+  font-size: 23px; letter-spacing: -.5px; margin: 4px 0 5px; line-height: 1.25;
+}
+.customer-portal .oc-bookings-page .oc-reschedule-header small { font-size: 12px; color: #5f746b; }
+.customer-portal .oc-bookings-page .oc-reschedule-header p { font-size: 14px; margin: 0; color: #375c4e; }
+.oc-bookings-page .oc-reschedule-close {
+  width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%;
+  border: 1px solid #d1e0d7; background: #fff; color: #075440; font-size: 24px;
+  display: grid; place-items: center; line-height: 1; cursor: pointer;
+}
+.oc-bookings-page .oc-reschedule-body, .oc-bookings-page .oc-reschedule-success {
+  padding: 20px 22px 22px; display: grid; gap: 16px;
+}
+.oc-bookings-page .oc-reschedule-current {
+  border: 1px solid #dce7e1; background: #f6faf7; border-radius: 12px;
+  padding: 12px 14px; display: grid; gap: 5px;
+}
+.oc-bookings-page .oc-reschedule-current small { color: #5f746b; font-size: 12px; }
+.oc-bookings-page .oc-reschedule-current strong { font-size: 15px; color: #075440; }
+.oc-bookings-page .oc-reschedule-date { display: grid; gap: 8px; }
+.oc-bookings-page .oc-reschedule-date strong, .oc-bookings-page .oc-reschedule-slot-heading strong { font-size: 14px; }
+.oc-bookings-page .oc-reschedule-date input {
+  font: inherit; min-height: 44px; color: #173b32; background: #fff;
+  border: 1px solid #c5d8cd; border-radius: 10px; padding: 9px 12px;
+  width: 100%; min-width: 0;
+}
+.oc-bookings-page .oc-reschedule-slot-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.oc-bookings-page .oc-reschedule-refresh {
+  font-size: 12px; font-weight: 700; color: #075440; background: transparent;
+  border: 0; padding: 6px 0; cursor: pointer;
+}
+.oc-bookings-page .oc-reschedule-slots {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+}
+.oc-bookings-page .oc-reschedule-slot {
+  min-height: 45px; padding: 9px 6px; border: 1px solid #cbdcd1;
+  background: #fff; color: #075440; font-size: 13px; font-weight: 650;
+  border-radius: 9px; cursor: pointer;
+}
+.oc-bookings-page .oc-reschedule-slot.selected { background: #075440; color: #fff; border-color: #075440; }
+.customer-portal .oc-bookings-page .oc-reschedule-note {
+  margin: 0; color: #5f746b; font-size: 12px; line-height: 1.5;
+}
+.oc-bookings-page .oc-reschedule-error {
+  margin: 0; padding: 11px 12px; border-radius: 9px; font-size: 13px;
+  color: #8e372c; background: #faebe7; line-height: 1.45;
+}
+.oc-bookings-page .oc-reschedule-actions { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; }
+.customer-portal .oc-bookings-page .oc-reschedule-dialog :is(.primary,.outline) { min-height: 44px; font-size: 14px; white-space: normal; }
+.oc-bookings-page .oc-reschedule-dialog button:disabled { opacity: .55; cursor: not-allowed; }
+.oc-bookings-page .oc-reschedule-success { text-align: center; }
+.oc-bookings-page .oc-reschedule-success p { margin: 0; font-size: 14px; }
+.oc-bookings-page .oc-reschedule-check {
+  margin: 0 auto; width: 56px; height: 56px; display: grid; place-items: center;
+  border-radius: 50%; background: #075440; color: #fff; font-size: 28px; font-weight: 700;
+}
+@media (max-width: 420px) {
+  .oc-bookings-page .oc-reschedule-header, .oc-bookings-page .oc-reschedule-body, .oc-bookings-page .oc-reschedule-success { padding: 15px; }
+  .oc-bookings-page .oc-reschedule-slots { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .oc-bookings-page .oc-reschedule-actions { grid-template-columns: 1fr; }
+}

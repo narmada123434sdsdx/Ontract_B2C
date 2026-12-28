@@ -11,7 +11,7 @@ from .routes import (
     contractor_management_routes,
     otp_routes,
     customer_profile_routes,
-
+    reschedule_routes,
 )
 
 
@@ -39,6 +39,11 @@ urlpatterns = [
     path(
         "bookings/<int:pk>/cancel/",
         customer_routes.cancel,
+    ),
+    path(
+        "bookings/<int:pk>/reschedule/",
+        reschedule_routes.reschedule_booking,
+        name="customer_booking_reschedule",
     ),
     path("bookings/cart/", cart_routes.checkout_cart),
     path("bookings/<int:pk>/complaint/", payment_routes.booking_complaint),
@@ -91,10 +96,7 @@ urlpatterns += [
     ),
 
     # Category management
-    path(
-        "admin/categories/",
-        admin_routes.admin_categories,
-    ),
+    path("admin/categories/", admin_routes.admin_categories),
     path(
         "admin/categories/<int:pk>/",
         admin_routes.admin_category_update,
@@ -135,7 +137,7 @@ urlpatterns += [
     ),
     path(
         "admin/contractors/<int:pk>/payouts/",
-        admin_routes.admin_contractor_batch_payout,
+        payment_routes.admin_contractor_batch_payout,
     ),
     path("admin/route-onboarding/", admin_routes.admin_route_onboarding),
     path("admin/route-onboarding/<int:pk>/review/", admin_routes.admin_review_route_onboarding),
@@ -222,7 +224,6 @@ urlpatterns += [
 # =========================================================
 
 urlpatterns += [
-
     # Razorpay order creation
     path(
         "bookings/<int:pk>/payment/order/",
