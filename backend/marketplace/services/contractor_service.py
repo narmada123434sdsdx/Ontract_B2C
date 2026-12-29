@@ -2,7 +2,14 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from .email_service import notify_assigned_contractor, notify_booking_customer, notify_contractor_approved
+from .email_service import (
+    notify_assigned_contractor,
+    notify_booking_customer,
+    notify_contractor_approved,
+    notify_customer_contractor_assigned,
+    notify_customer_contractor_rejected,
+    notify_service_completed,
+)
 
 from ..repositories import (
     account_repository,
@@ -140,6 +147,7 @@ def assign_booking(pk, contractor_id=None):
             contractor,
         )
         notify_assigned_contractor(booking, contractor)
+        notify_customer_contractor_assigned(booking)
 
     return booking
 
@@ -206,5 +214,10 @@ def perform_job_action(pk, contractor, action):
             }[action],
             contractor=contractor,
         )
+
+        if action == "reject":
+            notify_customer_contractor_rejected(booking)
+        elif action == "complete":
+            notify_service_completed(booking)
 
     return booking

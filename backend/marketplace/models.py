@@ -1203,3 +1203,49 @@ class ProfileEmailOTPChallenge(models.Model):
 
     class Meta:
         db_table = "profile_email_otp_t"
+
+
+# =========================================================
+# ROLE-BASED PORTAL NOTIFICATIONS
+# =========================================================
+
+class PortalNotification(models.Model):
+    class Role(models.TextChoices):
+        ADMIN = "admin", "Admin"
+        CONTRACTOR = "contractor", "Contractor"
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="portal_notifications",
+    )
+    role = models.CharField(max_length=12, choices=Role.choices)
+    title = models.CharField(max_length=150)
+    message = models.CharField(max_length=300)
+    section = models.CharField(max_length=30, blank=True, default="")
+    booking_id = models.PositiveBigIntegerField(null=True, blank=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["recipient", "role", "read_at"], name="portal_notice_unread_idx"),
+            models.Index(fields=["recipient", "role", "-created_at"], name="portal_notice_recent_idx"),
+        ]
+
+
+class CustomerPushSubscription(models.Model):
+    # One subscription per authenticated customer session. Logging out removes
+    # it through the FK cascade; an expired/revoked session cannot receive pushes.
+    session = models.OneToOneField(
+        JWTSession, on_delete=models.CASCADE,
+        related_name="customer_push_subscription",
+    )
+    endpoint_hash = models.CharField(max_length=64, unique=True)
+    endpoint = models.TextField()
+    p256dh = models.CharField(max_length=128)
+    auth = models.CharField(max_length=64)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]

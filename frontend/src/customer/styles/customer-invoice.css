@@ -1,0 +1,45 @@
+.oc-invoice-open{white-space:normal}
+.oc-invoice-dialog{box-sizing:border-box;width:min(590px,calc(100vw - 24px));max-height:calc(100dvh - 32px);margin:auto;padding:0;border:1px solid #dbe3df;border-radius:19px;background:white;color:#173d33;box-shadow:0 24px 80px #123b3450;text-align:left;overflow:auto}
+.oc-invoice-dialog::backdrop{background:#12372b85;backdrop-filter:blur(3px)}
+.oc-invoice-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;background:#005440;color:#fff;padding:22px 26px 20px}
+.oc-invoice-brand{font-size:25px;font-weight:900;letter-spacing:-1.2px;line-height:1.05;color:#fff}
+.oc-invoice-brand span{color:#c7e5a3}
+.oc-invoice-header h2{margin:12px 0 4px;color:#fff;font-size:23px;line-height:1.2}
+.oc-invoice-header p{margin:0;color:#cde7de;font-size:12px;overflow-wrap:anywhere}
+.oc-invoice-close{flex:0 0 35px;height:35px;display:grid;place-items:center;padding:0;border:1px solid #ffffff50;border-radius:50%;background:transparent;color:white;font-size:25px;cursor:pointer}
+.oc-invoice-body{padding:22px 26px}
+.oc-invoice-test{display:grid;gap:4px;padding:11px 14px;margin-bottom:14px;border:1px solid #f1d9a6;border-radius:10px;background:#fff8e6;color:#73500c;font-size:12px}
+.oc-invoice-total{padding:16px 18px;background:#ecf7f0;border:1px solid #d6e8dc;border-radius:12px;display:grid;gap:4px}
+.oc-invoice-total>span{font-size:13px;color:#426e5c}
+.oc-invoice-total>strong{font-size:32px;line-height:1.2;font-weight:800;color:#005440;overflow-wrap:anywhere}
+.oc-invoice-total>small{font-size:10px;font-weight:750;letter-spacing:.5px;color:#426e5c}
+.oc-invoice-service{display:flex;justify-content:space-between;gap:14px;padding:17px 0;border-bottom:1px solid #e1e9e4}
+.oc-invoice-service>div{display:grid;gap:5px;min-width:0}
+.oc-invoice-service>div:last-child{text-align:right;flex-shrink:0}
+.oc-invoice-service small{font-size:11px;color:#607a70}
+.oc-invoice-service strong{font-size:14px;color:#163e31;overflow-wrap:anywhere}
+.oc-invoice-details{display:grid;gap:0;margin:9px 0 0}
+.oc-invoice-detail{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:baseline;gap:12px;padding:10px 0;border-bottom:1px solid #edf0ee;font-size:12px}
+.oc-invoice-detail dt{color:#65796f}
+.oc-invoice-detail dd{margin:0;color:#173e32;text-align:right;overflow-wrap:anywhere}
+.oc-invoice-note{margin:16px 0 0;color:#66796f;font-size:11px;line-height:1.5}
+.oc-invoice-error{margin:10px 0 0;color:#9c3322;font-size:12px}
+.oc-invoice-footer{position:sticky;bottom:0;background:white;border-top:1px solid #e3eae6;padding:14px 26px;display:flex;gap:10px;justify-content:flex-end}
+.oc-invoice-footer button{min-height:42px}
+@media(max-width:520px){.oc-invoice-header,.oc-invoice-body{padding:17px}.oc-invoice-header h2{font-size:21px}.oc-invoice-total>strong{font-size:28px}.oc-invoice-service{flex-wrap:wrap}.oc-invoice-service>div:last-child{text-align:left}.oc-invoice-detail{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}.oc-invoice-footer{padding:12px 17px}.oc-invoice-footer .primary{flex:1}}
+
+/* Customer profile receipt history */
+.oc-pf-invoice-row{align-items:center}
+.oc-pf-invoice-row .oc-pf-invoice-actions{flex:0 0 auto;text-align:right;justify-items:end;gap:9px}
+.oc-pf-invoice-actions>strong{font-size:18px;color:#005440}
+.oc-pf-invoice-actions .oc-invoice-open{padding:9px 13px;min-height:38px;border:1px solid #b6cfc3;border-radius:9px;background:white;color:#005440;font-size:12px;font-weight:700}
+.oc-pf-invoice-actions .oc-invoice-open:hover:not(:disabled){background:#e9f5ee}
+.oc-pf-invoice-actions .oc-invoice-open:disabled{opacity:.6;cursor:not-allowed}
+.oc-pf-invoice-row .oc-pf-invoice-test{color:#79520e;font-weight:650}
+.oc-pf-invoice-row .oc-pf-invoice-verified{color:#08634f;font-weight:650}
+.oc-pf-invoice-controls{display:flex;flex-wrap:wrap;gap:10px}
+@media(max-width:520px){
+  .oc-pf-invoice-row{flex-wrap:wrap}
+  .oc-pf-invoice-row .oc-pf-invoice-actions{width:100%;grid-template-columns:1fr auto;align-items:center;justify-items:start;text-align:left}
+  .oc-pf-invoice-actions .oc-invoice-open{justify-self:end}
+}

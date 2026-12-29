@@ -1,7 +1,7 @@
 from datetime import datetime, time
 
 from django.db import transaction
-from .email_service import notify_booking_customer
+from .email_service import notify_booking_customer, notify_booking_cancelled
 from django.utils import timezone
 from . import availability_service
 
@@ -51,6 +51,7 @@ def cancel_booking(pk, customer):
             raise WorkflowError("Only pending bookings can be cancelled.")
         booking.status = Booking.Status.CANCELLED
         booking_repository.save_booking(booking, ["status"])
+        notify_booking_cancelled(booking, cancelled_by="customer")
     return booking
 
 
@@ -67,6 +68,12 @@ def set_admin_booking_status(pk, status):
             raise RecordNotFound
         if not isinstance(status, str) or status not in allowed.get(booking.status, set()):
             raise WorkflowError("Invalid booking status transition.")
+        assigned_contractor = None
+        if status == "CANCELLED" and booking.status in (
+            Booking.Status.ASSIGNED, Booking.Status.IN_PROGRESS
+        ) and booking.contractor_id:
+            assigned_contractor = booking.contractor
+
         booking.status = status
         booking_repository.save_booking(booking, ["status"])
         if status == "CONFIRMED":
@@ -74,5 +81,8 @@ def set_admin_booking_status(pk, status):
         if status == "CANCELLED":
             booking_repository.change_assignment_statuses(
                 booking, ["ASSIGNED", "IN_PROGRESS"], "CANCELLED"
+            )
+            notify_booking_cancelled(
+                booking, cancelled_by="admin", contractor=assigned_contractor
             )
     return booking

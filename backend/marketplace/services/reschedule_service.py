@@ -13,6 +13,7 @@ from ..exceptions import RecordNotFound, WorkflowError
 from ..models import Booking, Customer
 from ..repositories import booking_repository
 from . import availability_service as availability
+from .email_service import notify_booking_rescheduled
 
 
 RESCHEDULABLE_STATUSES = (Booking.Status.PENDING, Booking.Status.CONFIRMED)
@@ -159,7 +160,10 @@ def reschedule_booking(pk, customer, day, start, expected_day, expected_start):
     context = availability_context(booking, day)
     check_new_slot(booking, day, start, context)
 
+    previous_date = booking.scheduled_date
+    previous_time = booking.scheduled_time
     booking.scheduled_date = day
     booking.scheduled_time = start
     booking_repository.save_booking(booking, ["scheduled_date", "scheduled_time"])
+    notify_booking_rescheduled(booking, previous_date, previous_time)
     return booking

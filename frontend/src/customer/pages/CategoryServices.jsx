@@ -1,5 +1,6 @@
 import React from "react";
 import ServiceImage from "../components/ServiceImage";
+import { FavouriteButton } from "../components/CustomerFavourites";
 import { getServiceImage } from "../assets/serviceImages";
 import "../styles/category-services.css";
 
@@ -136,6 +137,7 @@ export default function CategoryServices({
                         </details>
                       )}
                       <div className="och-category-service-actions">
+                        <FavouriteButton service={service} />
                         <button type="button" className={"och-add" + (added ? " och-added" : "")}
                           disabled={added || busy || !addToCart} onClick={() => addToCart(service)}
                           aria-label={added ? service.name + " already in cart" : "Add " + service.name + " to cart"}>
@@ -193,3 +195,4 @@ export default function CategoryServices({
     </div>
   );
 }
+

@@ -5,6 +5,7 @@ import { actions } from "./redux/adminSlice";
 import api from "./adminApi";
 
 import AdminNavbar from "./components/AdminNavbar";
+import NotificationBell from "../shared/NotificationBell";
 import AdminSidebar from "./components/AdminSidebar";
 import AdminBookingTable from "./components/AdminBookingTable";
 import AdminDashboard from "./components/AdminDashboard";
@@ -542,7 +543,21 @@ export default function AdminPortal() {
         />
 
         <div className="ad-work">
+          <div className="oc-portal-notification-header">
+            <div className="oc-portal-nav">
           <AdminNavbar user={user} signOut={signOut} />
+            </div>
+            <NotificationBell
+              key={user.id || user.username}
+              role="admin"
+              api={api}
+              onNavigate={(item) => {
+                const target = sections.includes(item.section) ? item.section : "Bookings";
+                if (target === section) load(target);
+                else route(target);
+              }}
+            />
+          </div>
 
           <div className="ad-content">{content}</div>
         </div>

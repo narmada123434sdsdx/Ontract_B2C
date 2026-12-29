@@ -12,6 +12,7 @@ from .routes import (
     otp_routes,
     customer_profile_routes,
     reschedule_routes,
+    notification_routes,
 )
 
 
@@ -277,3 +278,7 @@ urlpatterns += [
         homepage_routes.admin_homepage_banner_detail,
     ),
 ]
+
+
+# ROLE-BASED NOTIFICATIONS AND CUSTOMER PUSH
+urlpatterns += notification_routes.urlpatterns

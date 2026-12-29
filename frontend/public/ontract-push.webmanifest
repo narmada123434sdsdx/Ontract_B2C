@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "Ontract Home Services",
+  "short_name": "Ontract",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#075440",
+  "icons": [
+    {"src": "/ontract-push-icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/ontract-push-icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

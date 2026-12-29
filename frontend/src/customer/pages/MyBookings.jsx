@@ -1,6 +1,10 @@
 import React from "react";
+import CustomerInvoice from "../components/CustomerInvoice";
 import "../styles/customer-contractor-details.css";
 import "../styles/customer-booking-tracking.css";
+
+// Receipts remain available in Profile > Invoices & receipts.
+const SHOW_BOOKING_CARD_RECEIPTS = false;
 
 // =========================================================
 // BOOKING REFERENCES
@@ -773,6 +777,19 @@ function RescheduleDialog({ booking, eligible, busy, api, onClose, onDone }) {
 // MY BOOKINGS
 // =========================================================
 
+const BOOKING_FILTERS = [
+  { id: "ALL", label: "All", statuses: null },
+  { id: "UPCOMING", label: "Upcoming", statuses: ["PENDING", "CONFIRMED", "ASSIGNED"] },
+  { id: "IN_PROGRESS", label: "In progress", statuses: ["IN_PROGRESS"] },
+  { id: "COMPLETED", label: "Completed", statuses: ["SERVICE_COMPLETED", "PAID", "COMPLETED"] },
+  { id: "CANCELLED", label: "Cancelled", statuses: ["CANCELLED"] },
+];
+
+function matchesBookingFilter(booking, filterId) {
+  const filter = BOOKING_FILTERS.find((item) => item.id === filterId);
+  return !filter?.statuses || filter.statuses.includes(booking.status);
+}
+
 export default function MyBookings({
   bookings,
   setPage,
@@ -789,11 +806,16 @@ export default function MyBookings({
   setTrackingId,
   bookingLastUpdated,
   bookingAutoRefreshFailed = false,
+  onRebook,
 }) {
   // Booking API receipts can use string IDs while the list uses numbers.
   const tracked = trackingId == null ? undefined :
     bookings.find((booking) => String(booking.id) === String(trackingId));
 
+  const [bookingFilter, setBookingFilter] = React.useState("ALL");
+  const filteredBookingCount = bookings.filter((booking) =>
+    matchesBookingFilter(booking, bookingFilter)
+  ).length;
   const [downloadingId, setDownloadingId] = React.useState(null);
 
   const receiptLock = React.useRef(false);
@@ -890,10 +912,33 @@ export default function MyBookings({
         <p className="oc-track-warning" role="status">Showing the last received status. Refresh to check again.</p>
       )}
 
+      {!tracked && (
+        <div role="group" aria-label="Filter bookings by status"
+          style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 18 }}>
+          {BOOKING_FILTERS.map((filter) => (
+            <button key={filter.id} type="button"
+              className={bookingFilter === filter.id ? "primary" : "outline"}
+              aria-pressed={bookingFilter === filter.id}
+              disabled={busy}
+              style={{ borderRadius: 24, minHeight: 39, padding: "8px 16px", whiteSpace: "nowrap" }}
+              onClick={() => setBookingFilter(filter.id)}>
+              {filter.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className={tracked ? "oc-bookings-layout" : "oc-bookings-list"}>
         {tracked && <TrackingStatus booking={tracked} />}
         {tracked && <CompactTimeline booking={tracked} />}
         <div className="oc-track-sidebar">
+          {!tracked && bookings.length > 0 && filteredBookingCount === 0 && (
+            <div className="empty" role="status">
+              No bookings in this category.
+              <button type="button" className="outline" disabled={busy}
+                onClick={() => setBookingFilter("ALL")}>View all bookings</button>
+            </div>
+          )}
           {!bookings.length ? (
             <div className="empty">
               No bookings yet.
@@ -907,6 +952,7 @@ export default function MyBookings({
             </div>
           ) : (
             (tracked ? [tracked] : bookings).map((booking) => (
+              (tracked || matchesBookingFilter(booking, bookingFilter)) && (
               <article className="booking-row oc-booking-summary" key={booking.id}>
                 <div className="oc-booking-info">
                   <small className="oc-booking-reference">
@@ -1051,6 +1097,17 @@ export default function MyBookings({
                         )}
                       </div>
 
+                      {onRebook && (
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={busy}
+                          onClick={() => onRebook(booking)}
+                        >
+                          Book again
+                        </button>
+                      )}
+
                       {booking.rating ? (
                         <small>Rating: {booking.rating}/5</small>
                       ) : (
@@ -1062,6 +1119,15 @@ export default function MyBookings({
                         >
                           Rate service
                         </button>
+                      )}
+
+                      {SHOW_BOOKING_CARD_RECEIPTS && (<>
+                      {hasReceipt(booking) && (
+                        <CustomerInvoice
+                          booking={booking}
+                          busy={busy || downloadingId !== null}
+                          onDownload={() => downloadReceipt(booking)}
+                        />
                       )}
 
                       {hasReceipt(booking) && (
@@ -1076,6 +1142,7 @@ export default function MyBookings({
                             : "Download Receipt (PDF)"}
                         </button>
                       )}
+                      </>)}
                     </>
                   )}
 
@@ -1091,6 +1158,7 @@ export default function MyBookings({
                   )}
                 </div>
               </article>
+              )
             ))
           )}
 
@@ -1112,3 +1180,6 @@ export default function MyBookings({
     </section>
   );
 }
+
+// Share the existing PDF receipt generator with the customer profile.
+export { downloadReceipt };

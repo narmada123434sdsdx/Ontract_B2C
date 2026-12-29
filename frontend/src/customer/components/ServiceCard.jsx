@@ -1,6 +1,7 @@
 import React from "react";
 import ServiceImage from "./ServiceImage";
 import { getServiceImage } from "../assets/serviceImages";
+import { FavouriteButton } from "./CustomerFavourites";
 
 export default function ServiceCard({
   service,
@@ -10,7 +11,6 @@ export default function ServiceCard({
   if (!service) return null;
 
   const categoryName = service.category?.name || "Home service";
-
   const resolvedImage = imageUrl || getServiceImage(service);
 
   return (
@@ -23,9 +23,8 @@ export default function ServiceCard({
           height={600}
         />
 
-        <span className="oc-service-category">
-          {categoryName}
-        </span>
+        <span className="oc-service-category">{categoryName}</span>
+        <FavouriteButton service={service} overlay />
       </div>
 
       <div className="oc-service-content">
@@ -45,7 +44,6 @@ export default function ServiceCard({
               <circle cx="12" cy="12" r="9" />
               <path d="M12 7v5l3 2" />
             </svg>
-
             {service.duration_minutes} min
           </span>
 
@@ -53,15 +51,12 @@ export default function ServiceCard({
         </div>
 
         {service.description && (
-          <p className="oc-service-description">
-            {service.description}
-          </p>
+          <p className="oc-service-description">{service.description}</p>
         )}
 
         {service.specifications && (
           <div className="oc-service-includes">
             <strong>Includes</strong>
-
             <p>{service.specifications}</p>
           </div>
         )}
@@ -69,7 +64,6 @@ export default function ServiceCard({
         <div className="oc-service-card-bottom">
           <div className="oc-service-price">
             <small>Service price</small>
-
             <strong>{rupees(service.price)}</strong>
           </div>
         </div>
