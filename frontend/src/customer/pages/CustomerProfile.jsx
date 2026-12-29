@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import "../styles/customer-profile.css";
 import CustomerProfileDetails from "./CustomerProfileDetails";
+import CustomerInvoice, { verifiedReceipt } from "../components/CustomerInvoice";
+import { downloadReceipt } from "./MyBookings";
+import { FavouriteServicesList } from "../components/CustomerFavourites";
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -18,8 +21,10 @@ function ProfileIcon({ name }) {
   const shapes = {
     plans: <><rect x="5" y="4" width="14" height="16" rx="2" /><path d="M9 4V2M15 4V2M8 9h8M8 13h6M8 17h4" /></>,
     bookings: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4M16 3v4M4 10h16m-12 5 2 2 5-5" /></>,
+    invoices: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" /><path d="M9 8h6M9 12h6M9 16h3" /></>,
     help: <><path d="M4 13v-2a8 8 0 0 1 16 0v5a4 4 0 0 1-4 4h-3" /><rect x="3" y="11" width="5" height="6" rx="2" /><rect x="16" y="11" width="5" height="6" rx="2" /></>,
     membership: <><circle cx="12" cy="10" r="7" /><path d="m9 10 2 2 4-4M8 16l-1 6 5-3 5 3-1-6" /></>,
+    favourites: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />,
     ratings: <path d="m12 3 2.7 5.6 6.2.9-4.5 4.4 1.1 6.1-5.5-2.9-5.5 2.9 1.1-6.1L3 9.5l6.3-.9Z" />,
     addresses: <><path d="M19 10c0 5-7 11-7 11s-7-6-7-11a7 7 0 1 1 14 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
     settings: <><circle cx="12" cy="12" r="3" /><path d="m10 3-.6 2.4-2.3 1.3-2.4-.6-2 3.4 1.8 1.8v2.6l-1.8 1.8 2 3.4 2.4-.6 2.3 1.3.6 2.4h4l.6-2.4 2.3-1.3 2.4.6 2-3.4-1.8-1.8v-2.6l1.8-1.8-2-3.4-2.4.6-2.3-1.3L14 3Z" /></>,
@@ -50,9 +55,11 @@ function AccountRow({ icon, label, status, onClick, disabled = false }) {
 
 const sectionTitles = {
   plans: "My plans",
+  invoices: "Invoices & receipts",
   membership: "Passes & membership",
   referral: "Refer & earn",
   ratings: "My ratings",
+  favourites: "My favourites",
   addresses: "Manage addresses",
   help: "Help center",
   settings: "Settings",
@@ -138,6 +145,12 @@ export default function CustomerProfile({
   const email = clean(account.email) || (clean(account.username).includes("@") ? clean(account.username) : "");
   const contact = phone || email || clean(user.username);
   const bookingItems = Array.isArray(bookings) ? bookings : [];
+  const invoiceBookings = bookingItems
+    .filter((booking) => verifiedReceipt(booking) !== null)
+    .sort((a, b) => {
+      const timestamp = (booking) => Date.parse(booking.receipt.paid_at || booking.receipt.recorded_at || "") || 0;
+      return timestamp(b) - timestamp(a);
+    });
   const ratings = bookingItems.filter((booking) => {
     const value = Number(booking.rating);
     return Number.isFinite(value) && value >= 1 && value <= 5;
@@ -198,6 +211,48 @@ export default function CustomerProfile({
               <button type="button" className="oc-pf-secondary" onClick={() => setSection("overview")}>Back to profile</button>
             </div>
           )}
+
+          {section === "invoices" && (
+            <>
+              <p className="oc-pf-note">View and download receipts for your verified service payments.</p>
+              {bookingDataState(invoiceBookings.length > 0 && (
+                <div className="oc-pf-list">
+                  {invoiceBookings.map((booking) => {
+                    const data = verifiedReceipt(booking);
+                    const amount = new Intl.NumberFormat("en-IN", {
+                      style: "currency", currency: "INR",
+                    }).format(Number(data.receipt.amount));
+                    return (
+                      <article className="oc-pf-data-row oc-pf-invoice-row" key={booking.id}>
+                        <div>
+                          <strong>{booking.service_name || "Home service"}</strong>
+                          <small>{booking.booking_reference || ("ON-" + String(booking.id).padStart(5, "0"))}
+                            {booking.order_reference ? " · " + booking.order_reference : ""}</small>
+                          {booking.scheduled_date && <small>Appointment: {booking.scheduled_date}</small>}
+                          <small className={data.test ? "oc-pf-invoice-test" : "oc-pf-invoice-verified"}>
+                            {data.test ? "Test / demo payment — no real money charged" : "Verified payment"}
+                          </small>
+                        </div>
+                        <div className="oc-pf-invoice-actions">
+                          <strong>{amount}</strong>
+                          <CustomerInvoice booking={booking} busy={busy}
+                            onDownload={() => downloadReceipt(booking)} />
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ), "No verified payment receipts yet. Receipts appear after a successful payment.")}
+              <div className="oc-pf-invoice-controls">
+                {bookingListState !== "error" && <button type="button" className="oc-pf-secondary"
+                  onClick={onRefreshBookings} disabled={busy || !onRefreshBookings}>Refresh receipts</button>}
+                <button type="button" className="oc-pf-secondary" onClick={onBookings}
+                  disabled={busy || !onBookings}>View my bookings</button>
+              </div>
+            </>
+          )}
+
+          {section === "favourites" && <FavouriteServicesList />}
 
           {section === "ratings" && (
             <>
@@ -296,6 +351,10 @@ export default function CustomerProfile({
       <nav className="oc-pf-menu" aria-label="Account options">
         <AccountRow icon="plans" label="My plans" status="Not available" onClick={() => setSection("plans")} />
         <AccountRow icon="bookings" label="My bookings" onClick={onBookings} disabled={busy} />
+        <AccountRow icon="invoices" label="Invoices & receipts"
+          onClick={() => { setSection("invoices"); window.scrollTo(0, 0); }} />
+        <AccountRow icon="favourites" label="My favourites"
+          onClick={() => { setSection("favourites"); window.scrollTo(0, 0); }} />
         <AccountRow icon="help" label="Help center" onClick={() => setSection("help")} />
         <AccountRow icon="membership" label="Passes & membership" status="Not available" onClick={() => setSection("membership")} />
         <AccountRow icon="ratings" label="My ratings" onClick={() => setSection("ratings")} />

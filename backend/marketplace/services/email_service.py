@@ -82,6 +82,7 @@ def notify_successful_login(user, role):
 
     transaction.on_commit(deliver)
 
+
 def notify_contractor_approved(user):
     subject = "Your Ontract contractor profile has been approved"
     message = (
@@ -165,6 +166,104 @@ def notify_customer_correction_submitted(booking):
         "Regards,\nOntract Team"
     )
     _send_booking_email(booking.pk, subject, message, recipient)
+
+
+# =========================================================
+# CUSTOMER BOOKING LIFECYCLE NOTIFICATIONS
+# =========================================================
+
+def _appointment_label(day, start):
+    return f"{day:%d %b %Y} at {start:%I:%M %p} IST"
+
+
+def _booking_summary(booking):
+    return (
+        f"Booking: {booking.booking_reference}\n"
+        f"Service: {booking.service.name}\n"
+        f"Scheduled for: {_appointment_label(booking.scheduled_date, booking.scheduled_time)}\n"
+    )
+
+
+def _notify_customer_update(booking, subject, update):
+    recipient = booking.customer.user.email or booking.customer.email
+    message = (
+        f"Hello {booking.customer},\n\n"
+        f"{update}\n\n"
+        f"{_booking_summary(booking)}\n"
+        "Open My bookings in your customer portal to view the latest status.\n\n"
+        "Regards,\nOntract Team"
+    )
+    _send_booking_email(booking.pk, subject, message, recipient)
+
+
+def notify_customer_contractor_assigned(booking):
+    # Keep contractor contact details private until the contractor accepts.
+    _notify_customer_update(
+        booking,
+        f"Ontract | Contractor assigned to booking {booking.booking_reference}",
+        "A contractor has been assigned to your booking. "
+        "We are waiting for the contractor to accept your appointment. "
+        "You will receive another email when the contractor accepts.",
+    )
+
+
+def notify_customer_contractor_rejected(booking):
+    _notify_customer_update(
+        booking,
+        f"Ontract | Contractor assignment update for {booking.booking_reference}",
+        "The assigned contractor is unable to accept your booking. "
+        "Your booking remains confirmed and is awaiting a new contractor assignment.",
+    )
+
+
+def notify_booking_cancelled(booking, cancelled_by, contractor=None):
+    cancelled_by_label = {
+        "customer": "at your request",
+        "admin": "by the Ontract team",
+    }.get(cancelled_by, "by Ontract")
+    _notify_customer_update(
+        booking,
+        f"Ontract | Booking {booking.booking_reference} cancelled",
+        f"Your booking has been cancelled {cancelled_by_label}. "
+        "The appointment is no longer scheduled. "
+        "If you still need the service, you can make a new booking.",
+    )
+    if contractor is not None:
+        subject = f"Ontract | Booking {booking.booking_reference} cancelled"
+        message = (
+            f"Hello {contractor},\n\n"
+            "An appointment previously assigned to you has been cancelled. "
+            "You do not need to attend this appointment.\n\n"
+            f"{_booking_summary(booking)}\n"
+            "Open your contractor portal to view your updated jobs.\n\n"
+            "Regards,\nOntract Team"
+        )
+        _send_booking_email(booking.pk, subject, message, contractor.user.email)
+
+
+def notify_booking_rescheduled(booking, previous_date, previous_time):
+    old_slot = _appointment_label(previous_date, previous_time)
+    new_slot = _appointment_label(booking.scheduled_date, booking.scheduled_time)
+    _notify_customer_update(
+        booking,
+        f"Ontract | Booking {booking.booking_reference} rescheduled",
+        "Your appointment has been rescheduled successfully.\n"
+        f"Previous appointment: {old_slot}\n"
+        f"New appointment: {new_slot}\n"
+        "Your existing booking reference remains the same. "
+        "Contractor availability will be checked again at assignment.",
+    )
+
+
+def notify_service_completed(booking):
+    _notify_customer_update(
+        booking,
+        f"Ontract | Service completed for booking {booking.booking_reference}",
+        "Your contractor has marked the service as completed. "
+        "Please review the completed work in My bookings. "
+        "If you are satisfied and payment is due, use the payment option in your customer portal. "
+        "If something is wrong, report the issue before making payment.",
+    )
 
 
 def _send_booking_email(booking_id, subject, message, recipient):

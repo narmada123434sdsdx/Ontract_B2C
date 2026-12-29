@@ -10,11 +10,13 @@ import { useDispatch, useSelector } from "react-redux";
 import useRazorpayPayment from "./hooks/useRazorpayPayment";
 
 import { actions } from "./redux/customerSlice";
+import CustomerPushPermission from "../shared/CustomerPushPermission";
 import api from "./customerApi";
 
 import MyBookings from "./pages/MyBookings";
 import ServiceAddress from "./components/ServiceAddress";
 import CustomerProfile from "./pages/CustomerProfile";
+import { CustomerFavouritesProvider } from "./components/CustomerFavourites";
 import CartPage from "./pages/CartPage";
 import { useCustomerLocation } from "./components/LocationSelector";
 import {
@@ -211,6 +213,7 @@ export default function CustomerPortal() {
 
   const checkoutRef = useRef(readCheckout());
   const checkoutLock = useRef(false);
+  const rebookLock = useRef(false);
 
   const bookingRequestId = useRef(0);
   const bookingPollLock = useRef(null);
@@ -348,6 +351,7 @@ export default function CustomerPortal() {
       dispatch(actions.setServices(serviceData));
 
       dispatch(actions.setBanners(Array.isArray(bannerData) ? bannerData : []));
+      return serviceData;
     } catch (requestError) {
       if (requestId === catalogRequestId.current) {
         setCatalogError(requestError.message);
@@ -649,6 +653,66 @@ export default function CustomerPortal() {
     );
 
     setNotice(service.name + " added to your cart.");
+  }
+
+  // =======================================================
+  // REBOOK A PREVIOUSLY COMPLETED SERVICE
+  // =======================================================
+
+  async function rebookService(booking) {
+    if (sessionLoading || busy || checkoutLock.current || rebookLock.current) return;
+    if (!user || !["PAID", "COMPLETED"].includes(booking?.status)) return;
+
+    // Match the catalog ID, never the service name or historical price.
+    const serviceId = Number(booking.service);
+    if (!Number.isSafeInteger(serviceId) || serviceId <= 0) {
+      setError("This booking does not have a valid service reference.");
+      window.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
+
+    if (!cartIds.includes(serviceId) && cartIds.length >= MAX_CART_ITEMS) {
+      setError("Your cart has 10 services. Remove a service before booking again.");
+      window.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
+
+    rebookLock.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+
+    try {
+      // Refresh the active catalog so changed prices and removed services
+      // are handled before the customer reaches the cart.
+      const currentServices = await loadCatalog();
+      if (pageFromUrl() !== "bookings") return;
+
+      if (!Array.isArray(currentServices)) {
+        throw new Error("Could not refresh services. Please try Book again.");
+      }
+
+      const service = currentServices.find((item) => Number(item.id) === serviceId);
+      if (!service || service.active === false) {
+        throw new Error("This service is no longer available for booking.");
+      }
+
+      // Reuse the existing cart rules and preserve other cart items.
+      addToCart(service);
+      setPage("cart");
+      setNotice(
+        service.name + (cartIds.includes(service.id) ? " is already in your cart. " : " added to your cart. ") +
+          "Choose a new service date and time to book again.",
+      );
+    } catch (requestError) {
+      if (pageFromUrl() === "bookings") {
+        setError(requestError.message || "Could not rebook this service. Please try again.");
+        window.scrollTo({ top: 0, behavior: "auto" });
+      }
+    } finally {
+      rebookLock.current = false;
+      setBusy(false);
+    }
   }
 
   // =======================================================
@@ -1152,6 +1216,10 @@ export default function CustomerPortal() {
   // =======================================================
 
   return (
+    <CustomerFavouritesProvider userId={user?.id} sessionLoading={sessionLoading}
+      busy={busy} services={services} catalogLoading={loading} catalogError={catalogError}
+      onRetry={loadCatalog} addToCart={addToCart} cartIds={cartIds} openCart={openCart}
+      onSignIn={openLogin} onExplore={openHome} rupees={rupees} onError={setError}>
     <>
       <CustomerNavbar
         user={user}
@@ -1176,6 +1244,8 @@ export default function CustomerPortal() {
       />
 
       <main>
+        <CustomerPushPermission key={user?.id || user?.username || "guest"} user={user} api={api} showSettings={page === "profile"} />
+
         {/* CUSTOMER NOTIFICATIONS */}
 
         {notice && (
@@ -1323,6 +1393,7 @@ export default function CustomerPortal() {
             bookingAutoRefreshFailed={bookingAutoRefreshFailed}
             setError={setError}
             recoverBookingPayment={recoverBookingPayment}
+            onRebook={rebookService}
           />
         )}
       </main>
@@ -1558,5 +1629,6 @@ export default function CustomerPortal() {
         </div>
       )}
     </>
+    </CustomerFavouritesProvider>
   );
 }

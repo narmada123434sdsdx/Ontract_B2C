@@ -11,6 +11,7 @@ import ContractorSidebar from "./components/ContractorSidebar";
 import ContractorLogin from "./pages/ContractorLogin";
 import ContractorSignup from "./pages/ContractorSignup";
 import OtpVerification from "../shared/OtpVerification";
+import NotificationBell from "../shared/NotificationBell";
 
 export default function ContractorPortal() {
     const dispatch = useDispatch();
@@ -308,11 +309,25 @@ export default function ContractorPortal() {
 
             <div className="ad-work">
 
+                <div className="oc-portal-notification-header">
+                    <div className="oc-portal-nav">
                 <ContractorNavbar
                     user={user}
                     busy={busy}
                     logout={logout}
                 />
+                    </div>
+                    <NotificationBell
+                        key={user.id || user.username}
+                        role="contractor"
+                        api={api}
+                        onNavigate={(item) => {
+                            setSection(["PROFILE", "FINANCE", "JOBS"].includes(item.section) ? item.section : "JOBS");
+                            setFilter("ALL");
+                            load();
+                        }}
+                    />
+                </div>
 
                 {section === "PROFILE" ? <ContractorProfile onRefresh={load} /> : section === "FINANCE" ? <ContractorFinance
                     finance={finance}
