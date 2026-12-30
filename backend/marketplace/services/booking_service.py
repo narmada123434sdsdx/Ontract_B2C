@@ -6,7 +6,7 @@ from django.utils import timezone
 from . import availability_service
 
 from ..repositories import booking_repository
-from ..models import Booking
+from ..models import AutoAssignmentRun, Booking
 from ..exceptions import RecordNotFound, WorkflowError
 
 
@@ -79,6 +79,21 @@ def set_admin_booking_status(pk, status):
         if status == "CONFIRMED":
             notify_booking_customer(booking)
         if status == "CANCELLED":
+            run = AutoAssignmentRun.objects.select_for_update().filter(
+                booking=booking,
+                status=AutoAssignmentRun.Status.RUNNING,
+            ).first()
+            if run is not None:
+                current_attempt = run.attempts.select_for_update().filter(
+                    status="ASSIGNED",
+                ).order_by("-attempt_number", "-pk").first()
+                if current_attempt is not None:
+                    current_attempt.status = "CANCELLED"
+                    current_attempt.responded_at = timezone.now()
+                    current_attempt.save(update_fields=["status", "responded_at"])
+                run.status = AutoAssignmentRun.Status.CANCELLED
+                run.finished_at = timezone.now()
+                run.save(update_fields=["status", "finished_at"])
             booking_repository.change_assignment_statuses(
                 booking, ["ASSIGNED", "IN_PROGRESS"], "CANCELLED"
             )

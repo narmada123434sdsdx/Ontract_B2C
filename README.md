@@ -47,6 +47,8 @@ If PowerShell blocks npm.ps1, use npm.cmd install and npm.cmd run dev.
 - Internal Django admin: http://localhost:8000/admin/
 - Service API: http://localhost:8000/api/services/
 
+All signed-in portals use authenticated WebSockets at `/ws/customer/`, `/ws/admin/`, and `/ws/contractor/`. Successful API writes and marketplace model changes publish a small invalidation event; each portal silently reloads the data for its active screen through its existing permission-checked API. The local Daphne runserver serves sockets through Vite's `/ws` proxy. Production must run the ASGI application (for example, `daphne -b 0.0.0.0 -p 8000 config.asgi:application`) behind a proxy that forwards WebSocket upgrades, and must set `REDIS_URL` to a private Redis service. Set `REDIS_URL` locally too when running the separate automatic-assignment worker; without Redis, Django uses an in-memory channel layer that only works within one process.
+
 ## CEO demo (five minutes)
 1. Open the customer website and search for a service or choose a category.
 2. Choose Book now; register using a new demo email and a strong password.
@@ -101,7 +103,7 @@ Backend: `python manage.py check`, `python manage.py test`. Django tests create 
 Frontend: `npm run build`.
 
 ## Scope / next phase
-This is a local demonstration, not production-ready. Demo prices and services are illustrative. No automatic provider assignment, capacity/availability enforcement, payments, invoices, reviews, notification delivery, geo search, or production deployment yet. Add these with business requirements, role policies, robust scheduling, production settings, tests and security review before launch. The custom React admin displays database-backed metrics, booking status updates, customer records, and service/category management. The native Django admin remains available for internal management. Staff accounts are trusted marketplace operators in this MVP; granular staff permissions are a next-phase requirement.
+This is a local demonstration, not production-ready. Demo prices and services are illustrative. Automatic sequential contractor assignment is now available through the separately supervised worker described in AUTOMATIC_ASSIGNMENT.md. Full capacity management, invoices, geo search, and production deployment remain next-phase work. Add these with business requirements, role policies, production settings, tests and security review before launch. The custom React admin displays database-backed metrics, booking status updates, customer records, and service/category management. The native Django admin remains available for internal management. Staff accounts are trusted marketplace operators in this MVP; granular staff permissions are a next-phase requirement.
 
 ## Contractor workflow
 Run `python manage.py migrate` to apply the contractor application migration. Contractors can submit an application from `/contractor/signup`; their account remains inactive until an administrator approves it in the Applications section. Denied applications are retained, remain inactive, and cannot reapply with the same email. Approved contractors can sign in and only see their own assigned jobs. They can accept, reject (returns booking to CONFIRMED), or complete accepted jobs. Customer booking status reflects these changes on refresh. Admins can also create contractor accounts directly. Use separate browser profiles for simultaneous role demos because all portals share the JWT cookies.
@@ -158,3 +160,7 @@ once a minute in each deployment to remove unattended expired rows. Use the
 application environment and database. One scheduler per database is sufficient.
 The local Windows task OntractB2C-PurgeExpiredOTPs runs while the user is signed in.
 For an always-on deployment, use a server scheduler independent of interactive logins.
+
+## Automatic contractor assignment
+
+Automatic assignment offers each eligible contractor a timed, individually tracked opportunity, then advances through the ranked queue if they decline or do not respond. Configure its response window and run the persistent worker as a supervised process. See [AUTOMATIC_ASSIGNMENT.md](AUTOMATIC_ASSIGNMENT.md) for setup and operations.

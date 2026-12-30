@@ -8,6 +8,7 @@ import React, {
 
 import { useDispatch, useSelector } from "react-redux";
 import useRazorpayPayment from "./hooks/useRazorpayPayment";
+import usePortalRealtime from "../shared/usePortalRealtime";
 
 import { actions } from "./redux/customerSlice";
 import CustomerPushPermission from "../shared/CustomerPushPermission";
@@ -44,7 +45,6 @@ const rupees = (value) => "₹" + Number(value).toLocaleString("en-IN");
 const CART_STORAGE = "ontract-customer-cart-v1";
 const CHECKOUT_STORAGE = "ontract-customer-checkout-v1";
 const MAX_CART_ITEMS = 10;
-const BOOKING_REFRESH_MS = 10_000;
 
 // =========================================================
 // NAVIGATION HELPERS
@@ -216,7 +216,6 @@ export default function CustomerPortal() {
   const rebookLock = useRef(false);
 
   const bookingRequestId = useRef(0);
-  const bookingPollLock = useRef(null);
   const bookingMutationCount = useRef(0);
   const catalogRequestId = useRef(0);
 
@@ -323,10 +322,10 @@ export default function CustomerPortal() {
   // LOAD DYNAMIC CUSTOMER CATALOG
   // =======================================================
 
-  const loadCatalog = useCallback(async () => {
+  const loadCatalog = useCallback(async (silent = false) => {
     const requestId = ++catalogRequestId.current;
 
-    setLoading(true);
+    if (!silent) setLoading(true);
     setCatalogError("");
 
     try {
@@ -439,6 +438,23 @@ export default function CustomerPortal() {
     }
   }, [user, setBookings]);
 
+  const refreshBookingsFromSocket = useCallback(async () => {
+    if (!user || !["bookings", "profile"].includes(page) || bookingMutationCount.current > 0) return;
+    const requestId = ++bookingRequestId.current;
+    const revision = bookingDataRevision.current;
+    try {
+      const data = await api("bookings/");
+      if (requestId !== bookingRequestId.current ||
+          revision !== bookingDataRevision.current ||
+          bookingMutationCount.current > 0 || !Array.isArray(data)) return;
+      setBookings(data);
+      setBookingLastUpdated(Date.now());
+      setBookingAutoRefreshFailed(false);
+    } catch {
+      if (requestId === bookingRequestId.current) setBookingAutoRefreshFailed(true);
+    }
+  }, [page, user, setBookings]);
+
   useEffect(() => {
     if ((page === "bookings" || page === "profile") && user) {
       refreshBookings();
@@ -449,70 +465,26 @@ export default function CustomerPortal() {
     };
   }, [page, user, refreshBookings]);
 
-  // =======================================================
-  // SILENT BOOKING STATUS REFRESH
-  // =======================================================
-
-  useEffect(() => {
-    if (page !== "bookings" || !user || sessionLoading || busy ||
-        bookingListState !== "ready") return;
-
-    let disposed = false;
-    let lastAttempt = Date.now();
-
-    async function pollBookings() {
-      if (disposed || document.visibilityState === "hidden" ||
-          bookingPollLock.current || bookingMutationCount.current > 0) return;
-
-      // Focus and visibility events can fire together; avoid duplicate calls.
-      const now = Date.now();
-      if (now - lastAttempt < BOOKING_REFRESH_MS - 100) return;
-      lastAttempt = now;
-      const token = {};
-      bookingPollLock.current = token;
-
-      const requestId = bookingRequestId.current;
-      const revision = bookingDataRevision.current;
-
-      function isCurrent() {
-        return !disposed &&
-          document.visibilityState !== "hidden" &&
-          bookingRequestId.current === requestId &&
-          bookingDataRevision.current === revision &&
-          bookingMutationCount.current === 0;
-      }
-
-      try {
-        const data = await api("bookings/");
-        // A late response must not replace a newer manual refresh, a
-        // completed payment/action, or another customer's booking history.
-        if (!isCurrent()) return;
-        if (!Array.isArray(data)) throw new Error("Invalid bookings response.");
-
-        setBookings(data);
-        setBookingLastUpdated(Date.now());
-        setBookingAutoRefreshFailed(false);
-      } catch {
-        // Keep the last received list visible. The next tick retries.
-        // Do not clear notices or show a full-page error during polling.
-        if (isCurrent()) setBookingAutoRefreshFailed(true);
-      } finally {
-        if (bookingPollLock.current === token) bookingPollLock.current = null;
-      }
+  const handleCustomerPortalChange = useCallback((resource = "api.write") => {
+    if (["connected", "resume", "data", "catalog"].includes(resource)) {
+      void loadCatalog(true);
     }
+    if (page === "bookings" || page === "profile") {
+      void refreshBookingsFromSocket();
+    }
+    if (page === "profile") {
+      window.dispatchEvent(new Event("ontract:portal-data-changed"));
+    }
+  }, [page, loadCatalog, refreshBookingsFromSocket]);
 
-    const timer = window.setInterval(pollBookings, BOOKING_REFRESH_MS);
-    const resume = () => { void pollBookings(); };
-    document.addEventListener("visibilitychange", resume);
-    window.addEventListener("focus", resume);
-
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", resume);
-      window.removeEventListener("focus", resume);
-    };
-  }, [page, user, sessionLoading, busy, bookingListState, setBookings]);
+  usePortalRealtime({
+    portal: "customer",
+    enabled: Boolean(user) && !sessionLoading,
+    onChange: handleCustomerPortalChange,
+    onConnectionChange: connected => {
+      if (page === "bookings") setBookingAutoRefreshFailed(!connected);
+    },
+  });
 
   async function loadBookings() {
     if (!user) {

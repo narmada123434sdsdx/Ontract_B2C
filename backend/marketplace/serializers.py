@@ -1,7 +1,8 @@
 from django.db.models import Avg, Count
+from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Booking, Category, Service, HomepageBanner
+from .models import AutoAssignmentRun, Booking, Category, Service, HomepageBanner
 
 from .services import (
     booking_service,
@@ -666,13 +667,55 @@ class CustomerBookingSerializer(BookingSerializer):
 
     awaiting_reassignment = serializers.SerializerMethodField()
 
+    assignment_progress = serializers.SerializerMethodField()
+
     class Meta(BookingSerializer.Meta):
 
         fields = BookingSerializer.Meta.fields + [
             "contractor_contact",
             "awaiting_reassignment",
             "assigned_contractor",
+            "assignment_progress",
         ]
+
+    def get_assignment_progress(self, booking):
+        runs = getattr(booking, "customer_auto_assignment_runs", None)
+        if runs is None:
+            run = booking.auto_assignment_runs.first()
+        else:
+            run = runs[0] if runs else None
+        if run is None:
+            return None
+
+        attempts = list(run.attempts.all())
+        current = next((row for row in attempts if row.status == "ASSIGNED"), None)
+        now = timezone.now()
+        remaining = None
+        if current and current.response_deadline:
+            remaining = max(
+                0,
+                int((current.response_deadline - now).total_seconds() + 0.999),
+            )
+
+        def public_name(contractor):
+            return contractor.user.get_full_name().strip() or "Contractor"
+
+        return {
+            "status": run.status,
+            "candidate_count": len(run.candidate_queue),
+            "started_at": run.started_at,
+            "finished_at": run.finished_at,
+            "current_contractor": public_name(current.contractor) if current else None,
+            "seconds_remaining": remaining,
+            "attempts": [
+                {
+                    "number": row.attempt_number,
+                    "contractor_name": public_name(row.contractor),
+                    "status": row.status,
+                }
+                for row in attempts
+            ],
+        }
 
     # =====================================================
     # ASSIGNED PROFESSIONAL (customer-owned bookings only)
@@ -733,7 +776,7 @@ class CustomerBookingSerializer(BookingSerializer):
         return (
             booking.status == Booking.Status.CONFIRMED
             and any(
-                row.status == "REJECTED"
+                row.status in ("REJECTED", "TIMED_OUT")
                 for row in booking.assignment_history.all()
             )
         )

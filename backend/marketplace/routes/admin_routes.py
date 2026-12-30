@@ -14,7 +14,12 @@ from ..request_serializers import (
 )
 from ..models import Contractor
 from ..serializers import AdminServiceSerializer, BookingSerializer, CategorySerializer
-from ..services import admin_service, catalog_service, complaint_service
+from ..services import (
+    admin_service,
+    auto_assignment_service,
+    catalog_service,
+    complaint_service,
+)
 from ..contractor_categories import category_payload
 from ..exceptions import RecordNotFound, WorkflowError
 from .request_helpers import login_response, portal_session, IsMarketplaceAdmin, body, service_error_response
@@ -369,6 +374,41 @@ def admin_assign(request, pk):
     except (RecordNotFound, WorkflowError) as error:
         return service_error_response(error)
     return Response(BookingSerializer(booking).data)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_auto_assign(request, pk):
+    try:
+        run = auto_assignment_service.start_auto_assignment(
+            pk,
+            request.user,
+        )
+        tracking = auto_assignment_service.auto_assignment_tracking(pk)
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
+    return Response(tracking, status=202 if run.status == "RUNNING" else 200)
+
+
+@api_view(["GET"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_auto_assignment_status(request, pk):
+    try:
+        return Response(
+            auto_assignment_service.auto_assignment_tracking(pk),
+        )
+    except RecordNotFound as error:
+        return service_error_response(error)
+
+
+@api_view(["POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_stop_auto_assign(request, pk):
+    try:
+        auto_assignment_service.stop_auto_assignment(pk)
+        return Response(auto_assignment_service.auto_assignment_tracking(pk))
+    except (RecordNotFound, WorkflowError) as error:
+        return service_error_response(error)
 
 
 @api_view(["GET"])

@@ -123,7 +123,7 @@ def notify_booking_customer(booking, contractor=None):
     _send_booking_email(booking.pk, subject, message, recipient)
 
 
-def notify_assigned_contractor(booking, contractor):
+def notify_assigned_contractor(booking, contractor, response_deadline=None):
     subject = f"Ontract | Booking {booking.booking_reference} assigned to you"
     details = f"Work details: {booking.specifications}\n" if booking.specifications else ""
     message = (
@@ -134,7 +134,30 @@ def notify_assigned_contractor(booking, contractor):
         f"Service address: {booking.address}\n\n"
         f"Customer: {booking.customer}\nMobile: {booking.phone}\n"
         f"Email: {booking.customer.user.email or booking.customer.email}\n\n"
-        "Sign in to your contractor portal to accept or decline this booking."
+        + (
+            "Sign in to your contractor portal to accept or decline this booking by "
+            f"{timezone.localtime(response_deadline):%d %b %Y, %I:%M:%S %p %Z}."
+            if response_deadline else
+            "Sign in to your contractor portal to accept or decline this booking."
+        )
+    )
+    _send_booking_email(booking.pk, subject, message, contractor.user.email)
+
+
+def notify_contractor_offer_update(booking, contractor, outcome):
+    labels = {
+        "expired": "The response window ended, so this booking is no longer assigned to you.",
+        "withdrawn": "Ontract admin withdrew this offer. The booking is no longer assigned to you.",
+    }
+    update = labels.get(outcome)
+    if update is None:
+        return
+    subject = f"Ontract | Assignment update for booking {booking.booking_reference}"
+    message = (
+        f"Hello {contractor},\n\n{update}\n\n"
+        f"{_booking_summary(booking)}\n"
+        "Open your contractor portal to view your current jobs.\n\n"
+        "Regards,\nOntract Team"
     )
     _send_booking_email(booking.pk, subject, message, contractor.user.email)
 
@@ -213,6 +236,15 @@ def notify_customer_contractor_rejected(booking):
         f"Ontract | Contractor assignment update for {booking.booking_reference}",
         "The assigned contractor is unable to accept your booking. "
         "Your booking remains confirmed and is awaiting a new contractor assignment.",
+    )
+
+
+def notify_customer_assignment_unavailable(booking):
+    _notify_customer_update(
+        booking,
+        f"Ontract | Contractor assignment update for {booking.booking_reference}",
+        "We could not confirm a contractor for this appointment yet. "
+        "Our team has been notified and will follow up on your booking.",
     )
 
 

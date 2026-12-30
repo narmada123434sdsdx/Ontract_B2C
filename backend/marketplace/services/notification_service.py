@@ -221,10 +221,42 @@ def notify_contractor(user_id, title, message, section="JOBS", booking_id=None):
     _on_commit(deliver)
 
 
-def contractor_assigned(booking, contractor):
+def contractor_assigned(booking, contractor, response_deadline=None):
+    deadline = (
+        f" Respond by {timezone.localtime(response_deadline):%d %b at %I:%M %p IST}; "
+        "the booking will then be offered to another contractor."
+        if response_deadline else
+        " Review and accept or decline the booking."
+    )
     notify_contractor(
         contractor.user_id, "New job assigned",
-        f"Booking {booking.booking_reference} is assigned to you. Review and accept or decline.",
+        f"Booking {booking.booking_reference} is offered to you.{deadline}",
+        booking_id=booking.pk,
+    )
+
+
+def contractor_offer_expired(booking, contractor):
+    notify_contractor(
+        contractor.user_id,
+        "Booking offer expired",
+        f"The response window for booking {booking.booking_reference} ended. This booking is no longer assigned to you.",
+        booking_id=booking.pk,
+    )
+
+
+def contractor_offer_withdrawn(booking, contractor):
+    notify_contractor(
+        contractor.user_id,
+        "Booking offer withdrawn",
+        f"The offer for booking {booking.booking_reference} was withdrawn by Ontract admin. It is no longer assigned to you.",
+        booking_id=booking.pk,
+    )
+
+
+def auto_assignment_exhausted(booking, reason="No available contractor accepted the offer."):
+    notify_admin(
+        "Automatic assignment needs admin review",
+        f"Automatic assignment for booking {booking.booking_reference} ended. {reason} Admin action is required.",
         booking_id=booking.pk,
     )
 
@@ -239,10 +271,16 @@ def contractor_accepted(booking):
     _on_commit(lambda: _send_customer_push(customer_user_id))
 
 
-def contractor_rejected(booking):
+def contractor_rejected(booking, automated=False):
+    message = (
+        f"A contractor declined booking {booking.booking_reference}. "
+        "Automatic assignment has advanced to the next contractor."
+        if automated else
+        f"The contractor declined booking {booking.booking_reference}; admin review is required for reassignment."
+    )
     notify_admin(
         "Contractor declined",
-        f"Booking {booking.booking_reference} is awaiting reassignment.",
+        message,
         booking_id=booking.pk,
     )
 

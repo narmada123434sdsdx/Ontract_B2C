@@ -9,19 +9,24 @@ export default function ContractorApplications({initialFilter="ALL"}) {
     const [error, setError] = useState("");
     const [filter,setFilter]=useState(initialFilter), [search,setSearch]=useState(""), [page,setPage]=useState(1), [pageSize,setPageSize]=useState(10), [notice,setNotice]=useState("");
 
-    async function loadApplications() {
+    async function loadApplications(silent = false) {
         setError("");
-        setLoading(true);
+        if (!silent) setLoading(true);
         try {
             setApplications(await api("admin/contractor-applications/"));
         } catch (requestError) {
             setError(requestError.message);
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     }
 
-    useEffect(() => { loadApplications(); }, []);
+    useEffect(() => {
+        loadApplications();
+        const handlePortalChange = () => { void loadApplications(true); };
+        window.addEventListener("ontract:portal-data-changed", handlePortalChange);
+        return () => window.removeEventListener("ontract:portal-data-changed", handlePortalChange);
+    }, []);
 
     async function review(application, action) {
         const verb = action === "approve" ? "approve" : "deny";
