@@ -23,7 +23,12 @@ export default function AdminComplaints() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const handlePortalChange = () => { void load(); };
+    window.addEventListener("ontract:portal-data-changed", handlePortalChange);
+    return () => window.removeEventListener("ontract:portal-data-changed", handlePortalChange);
+  }, [load]);
 
   async function requestCorrection(row) {
     const note = window.prompt("Tell the contractor exactly what must be corrected:");

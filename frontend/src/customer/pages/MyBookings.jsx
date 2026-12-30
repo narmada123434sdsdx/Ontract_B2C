@@ -444,8 +444,8 @@ function ContractorDetails({ booking }) {
 // =========================================================
 
 const TRACKING_STATUS = {
-  PENDING: ["Booking requested", "We’re waiting for your booking to be confirmed."],
-  CONFIRMED: ["Booking confirmed", "We’re finding a contractor for you."],
+  PENDING: ["Waiting for admin approval", "Your booking request is with the admin team."],
+  CONFIRMED: ["Waiting for contractor assignment", "The admin team will assign an available contractor."],
   ASSIGNED: ["Contractor assigned", "Waiting for your contractor to accept the booking."],
   IN_PROGRESS: ["Contractor accepted", "Your contractor has accepted the appointment."],
   SERVICE_COMPLETED: ["Service completed", "Review the completed work and continue to payment."],
@@ -455,8 +455,20 @@ const TRACKING_STATUS = {
 };
 
 function trackingInfo(booking) {
+  const progress = booking.assignment_progress;
+  if (booking.status === "CONFIRMED" && progress?.status === "RUNNING") {
+    return progress.current_contractor
+      ? ["Finding a contractor", `An offer is with ${progress.current_contractor}; we’ll contact another available contractor if they decline or time out.`]
+      : ["Finding a contractor", "We’re contacting available contractors in order." ];
+  }
+  if (booking.status === "CONFIRMED" && progress?.status === "EXHAUSTED") {
+    return ["Waiting for admin assignment", "No available contractor accepted. The admin team needs to assign the booking manually."];
+  }
+  if (booking.status === "CONFIRMED" && progress?.status === "OVERRIDDEN") {
+    return ["Waiting for admin assignment", "Automatic assignment stopped. The admin team will handle the assignment."];
+  }
   if (booking.status === "CONFIRMED" && booking.awaiting_reassignment) {
-    return ["Finding a new contractor", "We’re arranging another contractor for your appointment."];
+    return ["Waiting for another contractor", "A previous offer ended. The admin team is arranging the next assignment."];
   }
   if (booking.status === "SERVICE_COMPLETED" && booking.complaint?.status === "CORRECTION_SUBMITTED") {
     return ["Correction ready for review", "Review the corrected work before accepting it and paying."];
@@ -469,6 +481,76 @@ function trackingInfo(booking) {
     return ["Payment under review", "Your recorded payment needs verification."];
   }
   return TRACKING_STATUS[booking.status] || ["Status unavailable", "Refresh to check the latest booking information."];
+}
+
+function AssignmentUpdate({ booking }) {
+  const progress = booking.assignment_progress;
+  let title;
+  let message;
+  let state = "waiting";
+
+  if (booking.status === "PENDING") {
+    title = "Waiting for admin approval";
+    message = "We’ll update this card as soon as your booking is confirmed.";
+  } else if (booking.status === "ASSIGNED" && progress?.status === "RUNNING") {
+    title = `Offer sent to ${progress.current_contractor || "a contractor"}`;
+    message = `We’re waiting for their response. If they decline or the timer ends, the next available contractor will be contacted automatically.${progress.seconds_remaining != null ? ` ${progress.seconds_remaining}s left.` : ""}`;
+    state = "active";
+  } else if (booking.status === "ASSIGNED" && booking.assigned_contractor) {
+    title = `Assigned to ${booking.assigned_contractor.name}`;
+    message = booking.assigned_contractor.acceptance_status === "ACCEPTED"
+      ? "Your contractor accepted the appointment."
+      : "Your contractor has the offer and is being asked to accept.";
+    state = booking.assigned_contractor.acceptance_status === "ACCEPTED" ? "success" : "active";
+  } else if (booking.status === "CONFIRMED" && progress?.status === "RUNNING") {
+    title = progress.current_contractor
+      ? `Offer sent to ${progress.current_contractor}`
+      : "Finding an available contractor";
+    message = progress.current_contractor
+      ? `Waiting for their response. If they decline or the timer ends, the next available contractor will be contacted automatically.${progress.seconds_remaining != null ? ` ${progress.seconds_remaining}s left.` : ""}`
+      : "We’re contacting available contractors in ranked order.";
+    state = "active";
+  } else if (booking.status === "CONFIRMED" && progress?.status === "EXHAUSTED") {
+    title = "No contractor accepted";
+    message = "All available contractors declined or timed out. The booking is waiting for the admin team to assign someone manually.";
+  } else if (booking.status === "CONFIRMED" && progress?.status === "OVERRIDDEN") {
+    title = "Waiting for admin assignment";
+    message = "Automatic assignment has stopped. The admin team will choose the contractor.";
+  } else if (booking.status === "CONFIRMED") {
+    title = "Waiting for admin assignment";
+    message = "Your booking is confirmed. The admin team will assign an available contractor.";
+  } else {
+    return null;
+  }
+
+  const attempts = progress?.attempts ?? [];
+  return (
+    <section className={`oc-assignment-update is-${state}`}>
+      <span className="oc-assignment-update-icon" aria-hidden="true">{state === "success" ? "✓" : state === "active" ? "↻" : "i"}</span>
+      <div className="oc-assignment-update-content">
+        <div className="oc-assignment-update-heading">
+          <strong aria-live="polite">{title}</strong>
+          {state === "active" && <span className="oc-assignment-live"><i /> Live</span>}
+        </div>
+        <p>{message}</p>
+        {attempts.length > 0 && (
+          <ol className="oc-assignment-attempts" aria-label="Automatic assignment updates">
+            {attempts.map(attempt => {
+              const label = attempt.status === "TIMED_OUT" ? "No response"
+                : attempt.status === "REJECTED" ? "Declined"
+                  : attempt.status === "UNAVAILABLE" ? "Unavailable"
+                    : attempt.status === "IN_PROGRESS" ? "Accepted"
+                      : "Waiting for response";
+              return <li key={attempt.number} className={attempt.status === "ASSIGNED" ? "is-current" : ""}>
+                <span className="oc-assignment-attempt-dot" />
+                <span><b>{attempt.contractor_name}</b><small>{label}</small></span>
+              </li>;
+            })}
+          </ol>
+        )}
+      </div>
+    </section>
+  );
 }
 
 function appointmentDate(value) {
@@ -902,14 +984,14 @@ export default function MyBookings({
         </div>
         <div className="oc-bookings-refresh">
           <button type="button" className="outline" disabled={busy} onClick={loadBookings}>Refresh status</button>
-          <small>{busy ? "Updates paused" : bookingAutoRefreshFailed ? "Refresh failed · retrying" :
+          <small>{busy ? "Updates paused" : bookingAutoRefreshFailed ? "Live connection interrupted · reconnecting" :
             bookingLastUpdated != null ? "Updated " + new Date(bookingLastUpdated).toLocaleTimeString("en-IN", {
               hour: "numeric", minute: "2-digit",
             }) : "Auto-updates every 10 seconds"}</small>
         </div>
       </div>
       {bookingAutoRefreshFailed && (
-        <p className="oc-track-warning" role="status">Showing the last received status. Refresh to check again.</p>
+        <p className="oc-track-warning" role="status">Live updates are reconnecting. The last received status remains visible while the connection recovers.</p>
       )}
 
       {!tracked && (
@@ -989,6 +1071,8 @@ export default function MyBookings({
                     </span>}
                     <div><small>Service total</small><strong>{rupees(booking.price)}</strong></div>
                   </div>
+
+                  <AssignmentUpdate booking={booking} />
 
                   {!tracked && (
                     <button

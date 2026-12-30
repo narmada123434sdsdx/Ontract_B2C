@@ -71,6 +71,18 @@ urlpatterns += [
     # Booking management
     path("admin/bookings/", admin_routes.admin_bookings),
     path(
+        "admin/bookings/<int:pk>/auto-assign/",
+        admin_routes.admin_auto_assign,
+    ),
+    path(
+        "admin/bookings/<int:pk>/auto-assignment/",
+        admin_routes.admin_auto_assignment_status,
+    ),
+    path(
+        "admin/bookings/<int:pk>/auto-assignment/stop/",
+        admin_routes.admin_stop_auto_assign,
+    ),
+    path(
         "admin/bookings/<int:pk>/status/",
         admin_routes.admin_booking_status,
     ),

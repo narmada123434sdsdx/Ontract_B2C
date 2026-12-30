@@ -34,6 +34,18 @@
 .admin-portal .abd-finance dl {grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;}
 .admin-portal .abd-section-heading {display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;}
 .admin-portal .abd-section-heading span {font-size:11px;color:#607b70;}
+.admin-portal .abd-auto-current {font-size:13px;color:#355d50;line-height:1.6;margin:0 0 8px;}
+.admin-portal .abd-auto-stop {border:1px solid #d9a3a0;background:#fff5f3;color:#8b3b36;border-radius:8px;padding:8px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;margin:0 0 12px;}
+.admin-portal .abd-auto-attempts {display:grid;gap:10px;list-style:none;margin:14px 0 0;padding:0;}
+.admin-portal .abd-auto-attempts li {display:grid;gap:5px;padding:11px 12px;border:1px solid #e1eae4;border-radius:9px;background:#fbfdfb;}
+.admin-portal .abd-auto-attempts li>div {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+.admin-portal .abd-auto-attempts strong {font-size:13px;color:#173f34;}
+.admin-portal .abd-auto-attempts small {font-size:11px;color:#5a746a;line-height:1.5;}
+.admin-portal .abd-auto-status {font-size:10px;font-weight:750;letter-spacing:.03em;color:#435c50;background:#edf2ef;border-radius:20px;padding:4px 8px;}
+.admin-portal .abd-auto-status.assigned {color:#805308;background:#fff1d5;}
+.admin-portal .abd-auto-status.in_progress,.admin-portal .abd-auto-status.service_completed {color:#075b4a;background:#dff2e8;}
+.admin-portal .abd-auto-status.rejected,.admin-portal .abd-auto-status.timed_out {color:#8b3b36;background:#fbe8e5;}
+.admin-portal .abd-auto-status.unavailable,.admin-portal .abd-auto-status.withdrawn {color:#5b6b63;background:#edf2ef;}
 .admin-portal .abd-timeline {margin:0;padding:0;list-style:none;}
 .admin-portal .abd-timeline li {display:flex;gap:14px;position:relative;padding:0 0 20px;}
 .admin-portal .abd-timeline li:not(:last-child)::after {content:"";position:absolute;left:5px;top:14px;bottom:0;width:2px;background:#dce8e1;}

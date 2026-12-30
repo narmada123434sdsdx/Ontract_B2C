@@ -131,6 +131,8 @@ function BookingDetailsPanel({ booking, onClose }) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
+    const [autoTracking, setAutoTracking] = useState(null);
+    const [autoTrackingError, setAutoTrackingError] = useState("");
 
     const id = booking.id;
 
@@ -199,8 +201,45 @@ function BookingDetailsPanel({ booking, onClose }) {
 
     }, [id, retry]);
 
+    useEffect(() => {
+        let active = true;
+
+        async function refreshTracking() {
+            try {
+                const result = await api("admin/bookings/" + id + "/auto-assignment/");
+                if (!active) return;
+                setAutoTracking(result);
+                setAutoTrackingError("");
+            } catch (requestError) {
+                if (active) setAutoTrackingError(requestError.message);
+            }
+        }
+
+        const handlePortalChange = () => { void refreshTracking(); };
+        refreshTracking();
+        window.addEventListener("ontract:portal-data-changed", handlePortalChange);
+        return () => {
+            active = false;
+            window.removeEventListener("ontract:portal-data-changed", handlePortalChange);
+        };
+    }, [id]);
+
     const b = details || booking;
     const status = bookingState(b);
+
+    async function stopAutomaticAssignment() {
+        if (!window.confirm("Stop automatic assignment and return this booking to the admin queue?")) return;
+        setAutoTrackingError("");
+        try {
+            const result = await api(
+                "admin/bookings/" + id + "/auto-assignment/stop/",
+                {},
+            );
+            setAutoTracking(result);
+        } catch (requestError) {
+            setAutoTrackingError(requestError.message);
+        }
+    }
 
     return (
         <dialog
@@ -279,6 +318,47 @@ function BookingDetailsPanel({ booking, onClose }) {
                         <strong>Next action:</strong> {status.next}
                     </p>
 
+                </section>
+
+                <section className="abd-card abd-auto-assignment" aria-live="polite">
+                    <div className="abd-section-heading">
+                        <h3>Automatic assignment tracking</h3>
+                        {autoTracking?.run && <span>{autoTracking.run.status.replaceAll("_", " ")}</span>}
+                    </div>
+                    {autoTrackingError ? (
+                        <p className="abd-info">Tracking is temporarily unavailable: {autoTrackingError}</p>
+                    ) : !autoTracking?.run ? (
+                        <p className="abd-info">No automatic assignment run has been started for this booking.</p>
+                    ) : <>
+                        {autoTracking.run.status === "RUNNING" && !autoTracking.worker?.healthy && <p className="abd-error" role="status">The automatic assignment worker has not checked in recently. Offers may not advance on time.</p>}
+                        {autoTracking.run.status === "RUNNING" && <button type="button" className="abd-auto-stop" onClick={stopAutomaticAssignment}>Stop automation and choose manually</button>}
+                        <p className="abd-auto-current">
+                            {autoTracking.run.status === "RUNNING" && autoTracking.run.current_contractor_name
+                                ? <>Waiting for <strong>{autoTracking.run.current_contractor_name}</strong> to respond. {autoTracking.run.seconds_remaining} seconds remain; attempt {autoTracking.run.attempts.length} of {autoTracking.run.candidate_count}.</>
+                                : autoTracking.run.status === "ACCEPTED"
+                                    ? <>Accepted by <strong>{autoTracking.run.attempts.find(row => row.status === "IN_PROGRESS")?.contractor_name || autoTracking.run.current_contractor_name || "contractor"}</strong>.</>
+                                    : autoTracking.run.status === "EXHAUSTED"
+                                        ? "No available contractor accepted within the response window. The booking is back in the admin queue for manual assignment."
+                                        : autoTracking.run.status === "CANCELLED"
+                                            ? "This automatic assignment run was cancelled with the booking."
+                                            : autoTracking.run.status === "OVERRIDDEN"
+                                                ? "This run ended because the booking was changed outside automatic assignment."
+                                                : "Automatic assignment is not waiting on a contractor."}
+                        </p>
+                        <p className="abd-history-note">
+                            Started {stamp(autoTracking.run.started_at)} · Response window {autoTracking.run.response_timeout_seconds} seconds
+                        </p>
+                        {autoTracking.run.attempts.length > 0 && <ol className="abd-auto-attempts">
+                            {autoTracking.run.attempts.map(attempt => <li key={attempt.attempt_number}>
+                                <div>
+                                    <strong>Attempt {attempt.attempt_number}: {attempt.contractor_name}</strong>
+                                    <span className={"abd-auto-status " + attempt.status.toLowerCase()}>{attempt.status.replaceAll("_", " ")}</span>
+                                </div>
+                                <small>Offered {stamp(attempt.offered_at)}{attempt.response_deadline ? " · Deadline " + stamp(attempt.response_deadline) : ""}{attempt.responded_at ? " · Updated " + stamp(attempt.responded_at) : ""}</small>
+                                <small>Rank {attempt.ranking_position} · Rating {attempt.ranking?.average_rating ?? "New"} ({attempt.ranking?.rating_count ?? 0} reviews) · Acceptance {Math.round((attempt.ranking?.acceptance_rate ?? 0) * 100)}% · {attempt.ranking?.completed_jobs ?? 0} completed jobs</small>
+                            </li>)}
+                        </ol>}
+                    </>}
                 </section>
 
                 {loading && (

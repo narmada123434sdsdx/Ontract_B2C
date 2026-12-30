@@ -143,10 +143,12 @@ export default function ContractorManagement() {
     const detailVersion = useRef(0);
     const requestVersion = useRef(0);
 
-    async function load() {
+    async function load(silent = false) {
         const version = ++requestVersion.current;
-        setLoading(true);
-        setFresh(false);
+        if (!silent) {
+            setLoading(true);
+            setFresh(false);
+        }
         setError("");
         try {
             const [result,cats,applicants,reviews] = await Promise.all([
@@ -170,7 +172,13 @@ export default function ContractorManagement() {
 
     useEffect(()=>{
         load();
-        return ()=>{requestVersion.current++;detailVersion.current++;};
+        const handlePortalChange = () => { void load(true); };
+        window.addEventListener("ontract:portal-data-changed", handlePortalChange);
+        return ()=>{
+            window.removeEventListener("ontract:portal-data-changed", handlePortalChange);
+            requestVersion.current++;
+            detailVersion.current++;
+        };
     },[]);
 
     function filterStatus(value) {setStatus(value);setPage(1);}

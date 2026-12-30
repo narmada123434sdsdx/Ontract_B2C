@@ -501,6 +501,63 @@ class Booking(models.Model):
 # BOOKING ASSIGNMENT
 # =========================================================
 
+class AutoAssignmentRun(models.Model):
+
+    class Status(models.TextChoices):
+        RUNNING = "RUNNING", "Running"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        EXHAUSTED = "EXHAUSTED", "No contractor accepted"
+        CANCELLED = "CANCELLED", "Cancelled"
+        OVERRIDDEN = "OVERRIDDEN", "Manually overridden"
+
+    booking = models.ForeignKey(
+        Booking,
+        on_delete=models.PROTECT,
+        related_name="auto_assignment_runs",
+    )
+    started_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="started_auto_assignment_runs",
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.RUNNING,
+    )
+    response_timeout_seconds = models.PositiveIntegerField()
+    candidate_queue = models.JSONField(default=list)
+    next_candidate_index = models.PositiveIntegerField(default=0)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at", "-pk"]
+        indexes = [
+            models.Index(
+                fields=["status", "started_at"],
+                name="auto_assign_run_state_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["booking"],
+                condition=models.Q(status="RUNNING"),
+                name="one_active_auto_assignment",
+            ),
+        ]
+
+
+class AutoAssignmentWorkerHeartbeat(models.Model):
+    last_seen_at = models.DateTimeField()
+    worker_id = models.CharField(max_length=120)
+
+    class Meta:
+        verbose_name = "automatic assignment worker heartbeat"
+
+
 class BookingAssignment(models.Model):
     booking = models.ForeignKey(
         Booking,
@@ -513,12 +570,38 @@ class BookingAssignment(models.Model):
         on_delete=models.PROTECT,
     )
 
+    auto_run = models.ForeignKey(
+        AutoAssignmentRun,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="attempts",
+    )
+
+    attempt_number = models.PositiveIntegerField(default=1)
+
+    response_deadline = models.DateTimeField(null=True, blank=True)
+
+    responded_at = models.DateTimeField(null=True, blank=True)
+
+    ranking_position = models.PositiveIntegerField(null=True, blank=True)
+
+    ranking_snapshot = models.JSONField(default=dict, blank=True)
+
     status = models.CharField(
         max_length=20,
         default="ASSIGNED",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["status", "response_deadline"],
+                name="assign_deadline_lookup_idx",
+            ),
+        ]
 
 
 # =========================================================

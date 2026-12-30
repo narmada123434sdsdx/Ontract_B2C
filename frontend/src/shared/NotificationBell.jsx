@@ -52,13 +52,13 @@ export default function NotificationBell({ role, api, onNavigate }) {
     alive.current = true;
     refresh();
     const check = () => { if (!document.hidden) refresh(); };
-    const interval = window.setInterval(check, 10000);
+    window.addEventListener("ontract:portal-data-changed", check);
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);
     return () => {
       alive.current = false;
       serial.current++;
-      window.clearInterval(interval);
+      window.removeEventListener("ontract:portal-data-changed", check);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };

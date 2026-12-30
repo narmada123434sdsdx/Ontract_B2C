@@ -6,6 +6,7 @@ import api from "./adminApi";
 
 import AdminNavbar from "./components/AdminNavbar";
 import NotificationBell from "../shared/NotificationBell";
+import usePortalRealtime from "../shared/usePortalRealtime";
 import AdminSidebar from "./components/AdminSidebar";
 import AdminBookingTable from "./components/AdminBookingTable";
 import AdminDashboard from "./components/AdminDashboard";
@@ -132,7 +133,7 @@ export default function AdminPortal() {
   // LOAD SECTION DATA
   // =======================================================
 
-  function load(s) {
+  function load(s, silent = false) {
     const version = ++requestVersion.current;
 
     if (["Admins", "Applications", "Homepage", "Contractors", "Complaints"].includes(s)) {
@@ -142,8 +143,10 @@ export default function AdminPortal() {
     }
 
     setError("");
-    setLoading(true);
-    setRows([]);
+    if (!silent) {
+      setLoading(true);
+      setRows([]);
+    }
 
     const tasks =
       s === "Dashboard"
@@ -253,6 +256,18 @@ export default function AdminPortal() {
       load(section);
     }
   }, [user, section]);
+
+  usePortalRealtime({
+    portal: "admin",
+    enabled: ready && Boolean(user),
+    onChange: resource => {
+      window.dispatchEvent(new CustomEvent("ontract:portal-data-changed", {
+        detail: { resource },
+      }));
+      if (["Homepage", "Contractors", "Applications", "Complaints"].includes(section)) return;
+      if (section !== "Admins") void load(section, true);
+    },
+  });
 
   // =======================================================
   // ADMIN SIGN IN
@@ -381,12 +396,15 @@ export default function AdminPortal() {
     setError("");
 
     try {
+      const automatic = contractor_id === "auto";
       await api(
-        "admin/bookings/" + id + "/assign/",
-        contractor_id === "auto" ? {} : { contractor_id },
+        "admin/bookings/" + id + (automatic ? "/auto-assign/" : "/assign/"),
+        automatic ? {} : { contractor_id },
       );
 
-      setSuccess("Contractor assigned successfully.");
+      setSuccess(automatic
+        ? "Automatic assignment started. Open booking details to track the current offer."
+        : "Contractor assigned successfully.");
 
       await load(section);
     } catch (e) {
@@ -771,6 +789,7 @@ export default function AdminPortal() {
               updateStatus={updateStatus}
               settle={settle}
               loading={loading}
+              refresh={() => load("Dashboard")}
             />
           </div>
         </>
@@ -871,6 +890,7 @@ export default function AdminPortal() {
               updateStatus={updateStatus}
               settle={settle}
               loading={loading}
+              refresh={() => load("Bookings")}
             />
           ) : (
             <div className="ad-table-wrap">
