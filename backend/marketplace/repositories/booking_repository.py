@@ -9,10 +9,18 @@ from django.db.models import (
     FloatField,
     IntegerField,
     OuterRef,
+    Prefetch,
     Subquery,
 )
 
-from ..models import Booking, BookingOrder, Review, calculate_commission
+from ..models import (
+    AutoAssignmentRun,
+    Booking,
+    BookingAssignment,
+    BookingOrder,
+    Review,
+    calculate_commission,
+)
 
 
 CATEGORY_PREFIXES = {
@@ -60,7 +68,21 @@ def customer_bookings(customer):
         Booking.objects
         .filter(customer=customer)
         .select_related("service", "service__category", "contractor__user", "payment", "settlement", "review", "customer__user", "order")
-        .prefetch_related("assignment_history")
+        .prefetch_related(
+            "assignment_history",
+            Prefetch(
+                "auto_assignment_runs",
+                queryset=AutoAssignmentRun.objects.prefetch_related(
+                    Prefetch(
+                        "attempts",
+                        queryset=BookingAssignment.objects.select_related(
+                            "contractor__user",
+                        ).order_by("attempt_number", "pk"),
+                    ),
+                ),
+                to_attr="customer_auto_assignment_runs",
+            ),
+        )
         .annotate(
             contractor_average_rating=Subquery(
                 ratings.values("average")[:1],

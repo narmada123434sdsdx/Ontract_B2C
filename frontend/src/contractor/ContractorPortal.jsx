@@ -12,6 +12,7 @@ import ContractorLogin from "./pages/ContractorLogin";
 import ContractorSignup from "./pages/ContractorSignup";
 import OtpVerification from "../shared/OtpVerification";
 import NotificationBell from "../shared/NotificationBell";
+import usePortalRealtime from "../shared/usePortalRealtime";
 
 export default function ContractorPortal() {
     const dispatch = useDispatch();
@@ -43,9 +44,24 @@ export default function ContractorPortal() {
     const isSignup =
         window.location.pathname === "/contractor/signup";
 
+    usePortalRealtime({
+        portal: "contractor",
+        enabled: ready && Boolean(user) && !isSignup,
+        onChange: resource => {
+            window.dispatchEvent(new CustomEvent("ontract:portal-data-changed", {
+                detail: { resource },
+            }));
+            if (section === "PROFILE") {
+                window.dispatchEvent(new Event("ontract:contractor-profile-changed"));
+            } else {
+                void load(true);
+            }
+        },
+    });
+
     // Load contractor jobs
-    async function load() {
-        setBusy(true);
+    async function load(silent = false) {
+        if (!silent) setBusy(true);
         setError("");
 
         try {
@@ -58,7 +74,7 @@ export default function ContractorPortal() {
         } catch (e) {
             setError(e.message);
         } finally {
-            setBusy(false);
+            if (!silent) setBusy(false);
         }
     }
 

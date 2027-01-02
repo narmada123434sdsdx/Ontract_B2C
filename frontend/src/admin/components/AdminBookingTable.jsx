@@ -52,10 +52,12 @@ function BookingAction({booking, busy, assign, contractors, updateStatus, settle
             <label className="ad-assignment-label" htmlFor={`assign-${booking.id}`}>{eligible.length} available {eligible.length === 1 ? "contractor" : "contractors"}</label>
             <select id={`assign-${booking.id}`} value={validSelection ? selected : ""} disabled={busy} onChange={e => setSelected(e.target.value)}>
                 <option value="">Select contractor</option>
-                <option value="auto">Auto assign available contractor</option>
+                <option value="auto">Auto-assign by ranking, with timed offers</option>
                 {eligible.map(c => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
             </select>
-            <button className="ad-primary" disabled={busy || !validSelection} onClick={() => assign(booking.id, selected)}>Assign contractor</button>
+            <button className="ad-primary" disabled={busy || !validSelection} onClick={() => assign(booking.id, selected)}>
+                {selected === "auto" ? "Start automatic assignment" : "Assign contractor"}
+            </button>
             <small>Full service duration checked again on assignment.</small>
             <button disabled={busy} onClick={()=>setRefresh(n=>n+1)}>Refresh availability</button>
         </> : <>
@@ -72,7 +74,7 @@ function BookingAction({booking, busy, assign, contractors, updateStatus, settle
 
 export default function AdminBookingTable({
     visible, allBookings=visible, manageOrders=false, filterKey="",
-    money, busy, assign, contractors, updateStatus, settle, loading, route
+    money, busy, assign, contractors, updateStatus, settle, loading, route, refresh
 }) {
     const [expanded, setExpanded] = useState(null);
     const [orderType, setOrderType] = useState("ALL");
@@ -153,6 +155,6 @@ export default function AdminBookingTable({
         <span>{currentPage} / {totalPages}</span>
         <button disabled={busy||currentPage>=totalPages} onClick={()=>setOrderPage(currentPage+1)}>Next</button></div>
     </div>}
-    {active && <AdminBookingDetails key={active.id} booking={active} onClose={() => setExpanded(null)}/>}
+    {active && <AdminBookingDetails key={active.id} booking={active} onClose={() => { setExpanded(null); refresh?.(); }}/>}
     </>;
 }

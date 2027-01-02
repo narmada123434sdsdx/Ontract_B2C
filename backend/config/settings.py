@@ -31,11 +31,26 @@ CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE = SECURE_SSL_REDIRECT = not DEBUG
 if os.environ.get("DJANGO_TRUST_PROXY_HTTPS", "false").lower() == "true":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-INSTALLED_APPS = ["django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "marketplace"]
-MIDDLEWARE = ["django.middleware.security.SecurityMiddleware", "django.contrib.sessions.middleware.SessionMiddleware", "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware", "django.contrib.messages.middleware.MessageMiddleware", "django.middleware.clickjacking.XFrameOptionsMiddleware"]
+INSTALLED_APPS = ["daphne", "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "channels", "rest_framework", "marketplace"]
+MIDDLEWARE = ["django.middleware.security.SecurityMiddleware", "django.contrib.sessions.middleware.SessionMiddleware", "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware", "django.contrib.messages.middleware.MessageMiddleware", "django.middleware.clickjacking.XFrameOptionsMiddleware", "marketplace.realtime.RealtimeWriteMiddleware"]
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True, "OPTIONS": {"context_processors": ["django.template.context_processors.request", "django.contrib.auth.context_processors.auth", "django.contrib.messages.context_processors.messages"]}}]
 WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+if REDIS_URL:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {"hosts": [REDIS_URL]},
+        },
+    }
+elif DEBUG:
+    CHANNEL_LAYERS = {
+        "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"},
+    }
+else:
+    raise ImproperlyConfigured("REDIS_URL is required when DJANGO_DEBUG=false.")
 # PostgreSQL is the only database backend.
 DATABASES = {
     "default": {
@@ -56,6 +71,7 @@ USE_TZ = True
 STATIC_URL = "/static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 REST_FRAMEWORK = {"DEFAULT_AUTHENTICATION_CLASSES": ["marketplace.authentication.CookieJWTAuthentication"], "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"]}
+AUTHENTICATION_BACKENDS = ["marketplace.authentication.RoleModelBackend"]
 
 # Local demonstration only; no real transactions are processed.
 DEMO_PAYMENTS_ENABLED = DEBUG and os.environ.get("DEMO_PAYMENTS_ENABLED", "true").lower() == "true"
@@ -88,6 +104,28 @@ OTP_LENGTH = int(os.environ.get("OTP_LENGTH", constants.OTP_LENGTH))
 OTP_VALIDITY_SECONDS = int(os.environ.get("OTP_VALIDITY_SECONDS", constants.OTP_VALIDITY_SECONDS))
 OTP_MAX_ATTEMPTS = int(os.environ.get("OTP_MAX_ATTEMPTS", constants.OTP_MAX_ATTEMPTS))
 OTP_RESEND_COOLDOWN_SECONDS = int(os.environ.get("OTP_RESEND_COOLDOWN_SECONDS", constants.OTP_RESEND_COOLDOWN_SECONDS))
+
+try:
+    AUTO_ASSIGN_RESPONSE_TIMEOUT_SECONDS = int(
+        os.environ.get("AUTO_ASSIGN_RESPONSE_TIMEOUT_SECONDS", "60")
+    )
+    AUTO_ASSIGN_WORKER_POLL_SECONDS = int(
+        os.environ.get("AUTO_ASSIGN_WORKER_POLL_SECONDS", "2")
+    )
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        "Auto-assignment timeout and worker poll settings must be integers."
+    ) from exc
+
+if not 15 <= AUTO_ASSIGN_RESPONSE_TIMEOUT_SECONDS <= 86400:
+    raise ImproperlyConfigured(
+        "AUTO_ASSIGN_RESPONSE_TIMEOUT_SECONDS must be between 15 and 86400."
+    )
+
+if not 1 <= AUTO_ASSIGN_WORKER_POLL_SECONDS <= 60:
+    raise ImproperlyConfigured(
+        "AUTO_ASSIGN_WORKER_POLL_SECONDS must be between 1 and 60."
+    )
 
 
 # ---------------------------------------------------------

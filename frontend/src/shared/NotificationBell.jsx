@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import "./portal-notifications.css";
+import { startFirebaseForeground } from "./firebasePush";
+import FirebaseCustomerPushPermission from "./FirebaseCustomerPushPermission";
+
 
 function BellIcon() {
   return <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -30,6 +33,8 @@ export default function NotificationBell({ role, api, onNavigate }) {
   const panelId = useId();
   const path = role + "/notifications/";
 
+  useEffect(() => startFirebaseForeground(), []);
+
   const update = useCallback((result) => {
     setItems(Array.isArray(result?.items) ? result.items : []);
     setCount(Math.max(0, Number(result?.unread_count) || 0));
@@ -52,13 +57,13 @@ export default function NotificationBell({ role, api, onNavigate }) {
     alive.current = true;
     refresh();
     const check = () => { if (!document.hidden) refresh(); };
-    const interval = window.setInterval(check, 10000);
+    window.addEventListener("ontract:portal-data-changed", check);
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);
     return () => {
       alive.current = false;
       serial.current++;
-      window.clearInterval(interval);
+      window.removeEventListener("ontract:portal-data-changed", check);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };
@@ -116,12 +121,38 @@ export default function NotificationBell({ role, api, onNavigate }) {
         <BellIcon />
         {count > 0 && <span className="oc-notification-count" aria-hidden="true">{count > 99 ? "99+" : count}</span>}
       </button>
-      {open && <section id={panelId} className="oc-notification-popover" aria-label="Notifications">
+
+      <section
+        id={panelId}
+        className="oc-notification-popover"
+        aria-label="Notifications"
+        hidden={!open}
+        style={open ? undefined : { display: "none" }}
+      >
         <header className="oc-notification-heading">
           <div><h2>Notifications</h2><small>{!loaded ? "Checking…" : count ? `${count} unread` : "You're all caught up"}</small></div>
           <button type="button" className="oc-notification-link" disabled={!count || busy} onClick={() => mark({ all: true })}>Mark all read</button>
         </header>
+
+        {/* ===================================================
+            ADMIN AND CONTRACTOR FIREBASE PUSH NOTIFICATIONS
+        =================================================== */}
+
+        {(role === "admin" || role === "contractor") && (
+          <FirebaseCustomerPushPermission
+            role={role}
+            api={api}
+            showSettings={true}
+            compact={true}
+          />
+        )}
+
+        {/* Existing error handling */}
+
         {error && <div className="oc-notification-error" role="alert">{error} <button type="button" onClick={refresh}>Retry</button></div>}
+
+        {/* Existing notification list */}
+
         <div className="oc-notification-list">
           {!loaded && !error && <p className="oc-notification-empty" role="status">Loading notifications…</p>}
           {loaded && items.length === 0 && <p className="oc-notification-empty">No notifications yet.</p>}
@@ -136,7 +167,7 @@ export default function NotificationBell({ role, api, onNavigate }) {
             </span>
           </button>)}
         </div>
-      </section>}
+      </section>
     </div>
   );
 }

@@ -27,12 +27,18 @@ export default function ContractorProfile({ onRefresh }) {
     } catch (e) { setError(e.message); }
   }
 
-  async function refreshAll() {
+  async function refreshAll(silent = false) {
     await load();
-    await onRefresh?.();
+    await onRefresh?.(silent);
   }
 
   useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    const handlePortalChange = () => { void refreshAll(true); };
+    window.addEventListener("ontract:contractor-profile-changed", handlePortalChange);
+    return () => window.removeEventListener("ontract:contractor-profile-changed", handlePortalChange);
+  }, []);
 
   async function saveProfile(event) {
     event.preventDefault(); setBusy(true); setError(""); setSuccess("");

@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"name": "ontract_b_to_c",
+			"path": ".."
+		},
+		{
+			"name": "ai-companion-platform",
+			"path": "../../ai-companion-platform"
+		}
+	],
+	"settings": {}
+}

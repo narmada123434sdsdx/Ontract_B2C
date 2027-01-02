@@ -49,6 +49,61 @@
 .customer-portal .booking-page.oc-bookings-page .oc-bookings-refresh .outline { padding: 8px 13px; min-height: 36px; font-size: 12px; }
 .customer-portal .booking-page.oc-bookings-page .oc-bookings-refresh small { font-size: 11px; color: var(--oc-track-muted); }
 .oc-bookings-page .oc-track-warning { font-size: 13px; color: #805214; background: #fff6e4; border-radius: 8px; padding: 10px 12px; }
+.oc-bookings-page .oc-assignment-update {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid #dfe9e3;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #f7faf7 0%, #eef6f0 100%);
+  color: var(--oc-track-ink);
+  text-align: left;
+}
+.oc-bookings-page .oc-assignment-update.is-active {
+  border-color: #b8d7c4;
+  background: linear-gradient(135deg, #f2faf4 0%, #e8f5ec 100%);
+}
+.oc-bookings-page .oc-assignment-update.is-success {
+  border-color: #a9d7c1;
+  background: #edf8f2;
+}
+.oc-bookings-page .oc-assignment-update-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e4eee7;
+  color: var(--oc-track-green);
+  font-size: 14px;
+  font-weight: 800;
+}
+.oc-bookings-page .is-active .oc-assignment-update-icon {
+  animation: oc-assignment-spin 2.8s linear infinite;
+  background: #d9eee0;
+}
+.oc-bookings-page .oc-assignment-update-content { min-width: 0; flex: 1; }
+.oc-bookings-page .oc-assignment-update-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.customer-portal .booking-page.oc-bookings-page .oc-assignment-update-heading strong { color: #174837; font-size: 13px; line-height: 1.35; }
+.customer-portal .booking-page.oc-bookings-page .oc-assignment-update p { margin: 3px 0 0; color: #536b60; font-size: 11px; line-height: 1.45; }
+.oc-bookings-page .oc-assignment-live { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; color: #08704f; font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: .04em; }
+.oc-bookings-page .oc-assignment-live i { width: 7px; height: 7px; border-radius: 50%; background: #21a36e; box-shadow: 0 0 0 3px #21a36e22; animation: oc-assignment-pulse 1.7s ease-out infinite; }
+.oc-bookings-page .oc-assignment-attempts { display: grid; gap: 0; max-height: 112px; overflow-y: auto; margin: 9px 0 0; padding: 0 5px 0 0; list-style: none; scrollbar-width: thin; scrollbar-color: #b8cdbf transparent; }
+.oc-bookings-page .oc-assignment-attempts li { display: flex; align-items: flex-start; gap: 8px; min-height: 31px; color: #486356; }
+.oc-bookings-page .oc-assignment-attempt-dot { position: relative; flex: 0 0 8px; width: 8px; height: 8px; margin: 4px 0 0 2px; border-radius: 50%; background: #9aada2; }
+.oc-bookings-page .oc-assignment-attempts li:not(:last-child) .oc-assignment-attempt-dot::after { position: absolute; top: 8px; left: 3px; width: 1px; height: 20px; background: #d6e2da; content: ""; }
+.oc-bookings-page .oc-assignment-attempts li.is-current .oc-assignment-attempt-dot { background: #159065; box-shadow: 0 0 0 3px #15906520; }
+.oc-bookings-page .oc-assignment-attempts b { display: block; color: #244739; font-size: 11px; line-height: 1.25; }
+.customer-portal .booking-page.oc-bookings-page .oc-assignment-attempts small { display: block; margin-top: 1px; color: #74877d; font-size: 10px; line-height: 1.25; }
+@keyframes oc-assignment-pulse { 50% { box-shadow: 0 0 0 5px #21a36e10; } }
+@keyframes oc-assignment-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .oc-bookings-page .oc-assignment-live i,
+  .oc-bookings-page .is-active .oc-assignment-update-icon { animation: none; }
+}
 .oc-bookings-page .oc-bookings-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);

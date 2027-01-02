@@ -12,8 +12,8 @@ def create_contractor_application(name, email, password, phone, category):
         cursor.execute("""
             INSERT INTO auth_user
                 (username, email, first_name, last_name, password, is_active,
-                 is_staff, is_superuser, date_joined)
-            VALUES (%s, %s, %s, '', %s, FALSE, FALSE, FALSE, %s)
+                 is_staff, is_superuser, date_joined, role)
+            VALUES (%s, %s, %s, '', %s, FALSE, FALSE, FALSE, %s, 'contractor')
             RETURNING id
         """, [email, email, name, make_password(password), timezone.now()])
         user_id = cursor.fetchone()[0]
@@ -43,10 +43,12 @@ def record_application_review(application, action, reviewer):
     now = timezone.now()
     with connection.cursor() as cursor:
         if approved:
-            cursor.execute("""
-                INSERT INTO marketplace_contractor (user_id, category_id, phone)
-                VALUES (%s, %s, %s)
-            """, [application.user_id, application.category_id, application.phone])
+            contractor = Contractor.objects.create(
+                user_id=application.user_id,
+                category_id=application.category_id,
+                phone=application.phone,
+            )
+            contractor.categories.add(application.category_id)
         cursor.execute("UPDATE auth_user SET is_active = %s WHERE id = %s", [approved, application.user_id])
         cursor.execute("""
             UPDATE marketplace_contractorapplication
@@ -60,8 +62,12 @@ def record_application_review(application, action, reviewer):
 def lock_eligible_contractor(booking, contractor_id=None):
     sql = """SELECT c.* FROM marketplace_contractor c
         JOIN auth_user u ON u.id = c.user_id
-        WHERE u.is_active AND NOT u.is_staff AND c.category_id = %s"""
-    params = [booking.service.category_id]
+        WHERE u.is_active AND NOT u.is_staff
+        AND (c.category_id = %s OR EXISTS (
+            SELECT 1 FROM marketplace_contractor_categories cc
+            WHERE cc.contractor_id = c.id AND cc.category_id = %s
+        ))"""
+    params = [booking.service.category_id, booking.service.category_id]
     if contractor_id is not None:
         sql += " AND c.id = %s"
         params.append(contractor_id)
@@ -95,7 +101,9 @@ def create_booking_assignment(booking, contractor):
     save_job_status(booking)
     with connection.cursor() as cursor:
         cursor.execute("""INSERT INTO marketplace_bookingassignment
-            (booking_id, contractor_id, status, created_at) VALUES (%s, %s, %s, %s)""",
+            (booking_id, contractor_id, status, created_at,
+             attempt_number, ranking_snapshot)
+            VALUES (%s, %s, %s, %s, 1, '{}'::jsonb)""",
             [booking.pk, contractor.pk, "ASSIGNED", timezone.now()])
 
 

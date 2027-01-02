@@ -8,6 +8,9 @@ from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 
+from . import notification_service as portal_notifications
+
+
 logger = logging.getLogger(__name__)
 
 PORTALS = {"admin": "Administrator", "customer": "Customer", "contractor": "Contractor"}
@@ -84,6 +87,7 @@ def notify_successful_login(user, role):
 
 
 def notify_contractor_approved(user):
+    portal_notifications.contractor_approved(user)
     subject = "Your Ontract contractor profile has been approved"
     message = (
         f"Hello {user.first_name or user.username},\n\n"
@@ -105,9 +109,11 @@ def notify_contractor_approved(user):
 def notify_booking_customer(booking, contractor=None):
     reference = booking.booking_reference
     if contractor is None:
+        portal_notifications.booking_confirmed(booking)
         subject = f"Ontract | Booking {reference} confirmed"
         update = "Our team confirmed your booking. We will email you when a contractor accepts."
     else:
+        portal_notifications.contractor_accepted(booking)
         subject = f"Ontract | Contractor accepted booking {reference}"
         update = (
             f"{contractor} accepted your booking.\n"
@@ -124,6 +130,7 @@ def notify_booking_customer(booking, contractor=None):
 
 
 def notify_assigned_contractor(booking, contractor):
+    portal_notifications.contractor_assigned(booking, contractor)
     subject = f"Ontract | Booking {booking.booking_reference} assigned to you"
     details = f"Work details: {booking.specifications}\n" if booking.specifications else ""
     message = (
@@ -134,12 +141,36 @@ def notify_assigned_contractor(booking, contractor):
         f"Service address: {booking.address}\n\n"
         f"Customer: {booking.customer}\nMobile: {booking.phone}\n"
         f"Email: {booking.customer.user.email or booking.customer.email}\n\n"
-        "Sign in to your contractor portal to accept or decline this booking."
+        + (
+            "Sign in to your contractor portal to accept or decline this booking by "
+            f"{timezone.localtime(response_deadline):%d %b %Y, %I:%M:%S %p %Z}."
+            if response_deadline else
+            "Sign in to your contractor portal to accept or decline this booking."
+        )
+    )
+    _send_booking_email(booking.pk, subject, message, contractor.user.email)
+
+
+def notify_contractor_offer_update(booking, contractor, outcome):
+    labels = {
+        "expired": "The response window ended, so this booking is no longer assigned to you.",
+        "withdrawn": "Ontract admin withdrew this offer. The booking is no longer assigned to you.",
+    }
+    update = labels.get(outcome)
+    if update is None:
+        return
+    subject = f"Ontract | Assignment update for booking {booking.booking_reference}"
+    message = (
+        f"Hello {contractor},\n\n{update}\n\n"
+        f"{_booking_summary(booking)}\n"
+        "Open your contractor portal to view your current jobs.\n\n"
+        "Regards,\nOntract Team"
     )
     _send_booking_email(booking.pk, subject, message, contractor.user.email)
 
 
 def notify_contractor_correction(complaint):
+    portal_notifications.correction_requested(complaint)
     booking = complaint.booking
     if not booking.contractor_id:
         return
@@ -157,6 +188,7 @@ def notify_contractor_correction(complaint):
 
 
 def notify_customer_correction_submitted(booking):
+    portal_notifications.correction_submitted(booking)
     recipient = booking.customer.user.email or booking.customer.email
     subject = f"Ontract | Corrected work is ready for booking {booking.booking_reference}"
     message = (
@@ -208,6 +240,7 @@ def notify_customer_contractor_assigned(booking):
 
 
 def notify_customer_contractor_rejected(booking):
+    portal_notifications.contractor_rejected(booking)
     _notify_customer_update(
         booking,
         f"Ontract | Contractor assignment update for {booking.booking_reference}",
@@ -216,7 +249,17 @@ def notify_customer_contractor_rejected(booking):
     )
 
 
+def notify_customer_assignment_unavailable(booking):
+    _notify_customer_update(
+        booking,
+        f"Ontract | Contractor assignment update for {booking.booking_reference}",
+        "We could not confirm a contractor for this appointment yet. "
+        "Our team has been notified and will follow up on your booking.",
+    )
+
+
 def notify_booking_cancelled(booking, cancelled_by, contractor=None):
+    portal_notifications.booking_cancelled(booking, cancelled_by, contractor)
     cancelled_by_label = {
         "customer": "at your request",
         "admin": "by the Ontract team",
@@ -242,6 +285,7 @@ def notify_booking_cancelled(booking, cancelled_by, contractor=None):
 
 
 def notify_booking_rescheduled(booking, previous_date, previous_time):
+    portal_notifications.booking_rescheduled(booking)
     old_slot = _appointment_label(previous_date, previous_time)
     new_slot = _appointment_label(booking.scheduled_date, booking.scheduled_time)
     _notify_customer_update(
@@ -256,6 +300,7 @@ def notify_booking_rescheduled(booking, previous_date, previous_time):
 
 
 def notify_service_completed(booking):
+    portal_notifications.service_completed(booking)
     _notify_customer_update(
         booking,
         f"Ontract | Service completed for booking {booking.booking_reference}",

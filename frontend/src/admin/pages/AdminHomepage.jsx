@@ -76,8 +76,8 @@ export default function AdminHomepage() {
   const [image, setImage] = useState(null);
   const [preview, setPreview] = useState("");
 
-  async function load() {
-    setLoading(true);
+  async function load(silent = false) {
+    if (!silent) setLoading(true);
     setError("");
 
     try {
@@ -93,12 +93,15 @@ export default function AdminHomepage() {
     } catch (err) {
       setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     load();
+    const handlePortalChange = () => { void load(true); };
+    window.addEventListener("ontract:portal-data-changed", handlePortalChange);
+    return () => window.removeEventListener("ontract:portal-data-changed", handlePortalChange);
   }, []);
 
   useEffect(() => {

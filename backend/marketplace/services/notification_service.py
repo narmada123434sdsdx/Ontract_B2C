@@ -17,6 +17,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from ..models import AdminProfile, CustomerPushSubscription, PortalNotification
+from . import firebase_push_service
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,9 @@ def _config(name):
 
 
 def public_push_key():
+    # Legacy Web Push is available only for an explicit rollback.
+    if firebase_push_service.selected_provider() != "webpush":
+        return ""
     public = _config("ONTRACT_VAPID_PUBLIC_KEY")
     private = _config("ONTRACT_VAPID_PRIVATE_KEY")
     subject = _config("ONTRACT_VAPID_SUBJECT")
@@ -119,6 +123,10 @@ def disable_customer_push(session):
 
 
 def _send_customer_push(user_id):
+    if firebase_push_service.selected_provider() == "firebase":
+        return firebase_push_service.send_customer_push(user_id)
+    if firebase_push_service.selected_provider() != "webpush":
+        return
     from ..jwt_sessions import is_active
     if not public_push_key():
         return
@@ -190,16 +198,16 @@ def _on_commit(callback):
     def deliver():
         try:
             callback()
-        except Exception:
-            logger.warning("Portal notification could not be delivered")
+        except Exception as exc:
+            logger.warning("Portal notification could not be delivered (%s)", exc.__class__.__name__)
     transaction.on_commit(deliver)
 
 
 def notify_admin(title, message, section="Bookings", booking_id=None):
     def deliver():
-        recipients = AdminProfile.objects.filter(
+        recipients = list(AdminProfile.objects.filter(
             user__is_active=True, user__is_staff=True,
-        ).values_list("user_id", flat=True)
+        ).values_list("user_id", flat=True))
         PortalNotification.objects.bulk_create([
             PortalNotification(
                 recipient_id=user_id, role="admin", title=title[:150],
@@ -207,6 +215,19 @@ def notify_admin(title, message, section="Bookings", booking_id=None):
             )
             for user_id in recipients
         ])
+        kind = {
+            "New customer booking": "new_booking",
+            "Booking confirmed": "booking_confirmed",
+            "Contractor accepted": "booking_accepted",
+            "Service completed": "service_completed",
+        }.get(title, "portal_update")
+        # Both the durable notification bell and FCM are delivered to the same
+        # authorized recipients. A push failure cannot undo the bell entry.
+        for user_id in recipients:
+            try:
+                firebase_push_service.send_portal_push(user_id, "admin", kind)
+            except Exception as exc:
+                logger.warning("Admin push callback failed (%s)", exc.__class__.__name__)
     _on_commit(deliver)
 
 
@@ -218,15 +239,58 @@ def notify_contractor(user_id, title, message, section="JOBS", booking_id=None):
             recipient_id=user_id, role="contractor", title=title[:150],
             message=message[:300], section=section, booking_id=booking_id,
         )
+        kind = "job_assigned" if title == "New job assigned" else "portal_update"
+        try:
+            firebase_push_service.send_portal_push(user_id, "contractor", kind)
+        except Exception as exc:
+            logger.warning("Contractor push callback failed (%s)", exc.__class__.__name__)
     _on_commit(deliver)
+
+
+def _customer_event(booking, kind):
+    customer_user_id = booking.customer.user_id
+    _on_commit(lambda: firebase_push_service.send_customer_push(customer_user_id, kind))
+
+
+def booking_confirmed(booking):
+    notify_admin("Booking confirmed", f"Booking {booking.booking_reference} was confirmed.",
+                 booking_id=booking.pk)
+    _customer_event(booking, "booking_confirmed")
 
 
 def contractor_assigned(booking, contractor):
     notify_contractor(
         contractor.user_id, "New job assigned",
-        f"Booking {booking.booking_reference} is assigned to you. Review and accept or decline.",
+        f"Booking {booking.booking_reference} is offered to you.{deadline}",
         booking_id=booking.pk,
     )
+
+
+def contractor_offer_expired(booking, contractor):
+    notify_contractor(
+        contractor.user_id,
+        "Booking offer expired",
+        f"The response window for booking {booking.booking_reference} ended. This booking is no longer assigned to you.",
+        booking_id=booking.pk,
+    )
+
+
+def contractor_offer_withdrawn(booking, contractor):
+    notify_contractor(
+        contractor.user_id,
+        "Booking offer withdrawn",
+        f"The offer for booking {booking.booking_reference} was withdrawn by Ontract admin. It is no longer assigned to you.",
+        booking_id=booking.pk,
+    )
+
+
+def auto_assignment_exhausted(booking, reason="No available contractor accepted the offer."):
+    notify_admin(
+        "Automatic assignment needs admin review",
+        f"Automatic assignment for booking {booking.booking_reference} ended. {reason} Admin action is required.",
+        booking_id=booking.pk,
+    )
+    _customer_event(booking, "booking_assigned")
 
 
 def contractor_accepted(booking):
@@ -239,10 +303,16 @@ def contractor_accepted(booking):
     _on_commit(lambda: _send_customer_push(customer_user_id))
 
 
-def contractor_rejected(booking):
+def contractor_rejected(booking, automated=False):
+    message = (
+        f"A contractor declined booking {booking.booking_reference}. "
+        "Automatic assignment has advanced to the next contractor."
+        if automated else
+        f"The contractor declined booking {booking.booking_reference}; admin review is required for reassignment."
+    )
     notify_admin(
         "Contractor declined",
-        f"Booking {booking.booking_reference} is awaiting reassignment.",
+        message,
         booking_id=booking.pk,
     )
 
@@ -268,6 +338,7 @@ def booking_rescheduled(booking):
 def service_completed(booking):
     notify_admin("Service completed", f"Contractor completed booking {booking.booking_reference}.",
                  booking_id=booking.pk)
+    _customer_event(booking, "service_completed")
 
 
 def correction_requested(complaint):

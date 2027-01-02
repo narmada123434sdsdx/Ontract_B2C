@@ -106,6 +106,12 @@ export default function CustomerProfile({
     return () => { active = false; };
   }, [userId, profileApi, retry]);
 
+  useEffect(() => {
+    const handlePortalChange = () => setRetry(value => value + 1);
+    window.addEventListener("ontract:portal-data-changed", handlePortalChange);
+    return () => window.removeEventListener("ontract:portal-data-changed", handlePortalChange);
+  }, []);
+
   function saveProfile(profile, warning) {
     setProfileRecord(profile);
     setProfileLoad({ id: userId, state: "ready", error: "" });

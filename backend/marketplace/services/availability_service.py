@@ -157,11 +157,15 @@ def assert_cart_available(rows):
         )
 
 
-def booking_candidates(booking):
+def booking_candidates(booking, exclude_contractor_ids=()):
     if booking.status != Booking.Status.CONFIRMED:
         return []
     interval = window(booking.scheduled_date, booking.scheduled_time, booking_duration(booking))
-    contractors = list(eligible_queryset(booking.service.category_id, booking).select_related("user"))
+    contractors = list(
+        eligible_queryset(booking.service.category_id, booking)
+        .exclude(pk__in=exclude_contractor_ids)
+        .select_related("user")
+    )
     occupied = busy_windows([c.pk for c in contractors], booking.pk)
     free = set(available_ids(contractors, interval, occupied))
     return [c for c in contractors if c.pk in free]
