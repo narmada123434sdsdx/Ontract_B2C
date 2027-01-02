@@ -1332,3 +1332,27 @@ class CustomerPushSubscription(models.Model):
 
     class Meta:
         ordering = ["-updated_at"]
+
+
+# =========================================================
+# FIREBASE CLOUD MESSAGING — CUSTOMER INSTALLATION REGISTRATION
+# =========================================================
+
+class CustomerFCMRegistration(models.Model):
+    session = models.OneToOneField(
+        JWTSession, on_delete=models.CASCADE,
+        related_name="customer_fcm_registration",
+    )
+    fid = models.CharField(max_length=22, db_index=True)
+    # Preserve the existing table and earlier customer registrations.
+    role = models.CharField(max_length=10, default="customer", choices=[
+        ("customer", "Customer"), ("admin", "Admin"), ("contractor", "Contractor"),
+    ], db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_test_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["role", "fid"], name="unique_portal_fcm_installation"),
+        ]

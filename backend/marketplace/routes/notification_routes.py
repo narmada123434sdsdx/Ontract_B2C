@@ -5,6 +5,7 @@ from rest_framework.response import Response
 
 from ..models import JWTSession, PortalNotification
 from ..services import notification_service as service
+from ..services import firebase_push_service as fcm
 from .request_helpers import IsCustomer, IsContractor, IsMarketplaceAdmin
 
 
@@ -87,10 +88,70 @@ def customer_push(request):
     return Response({"subscribed": True}, status=200)
 
 
+def _portal_fcm(request, role):
+    session = request.auth
+    if not isinstance(session, JWTSession) or session.user_id != request.user.pk:
+        return Response({"detail": "Sign in again to manage push notifications."}, status=401)
+    if request.method == "GET":
+        return Response({
+            "enabled": fcm.configured(),
+            "project_id": fcm.project_id() if fcm.configured() else "",
+            "registered": fcm.registration_active(session, role),
+            "user_id": request.user.pk,
+            "test_enabled": fcm.test_enabled(),
+        }, headers={"Cache-Control": "no-store"})
+    data = request.data
+    if not isinstance(data, dict):
+        return Response({"detail": "Invalid notification request."}, status=400)
+    action = data.get("action")
+    if action == "disable":
+        fcm.disable_portal(session, role)
+        return Response({"subscribed": False}, headers={"Cache-Control": "no-store"})
+    if not fcm.configured():
+        return Response({"detail": "Firebase push notifications are not configured."}, status=503)
+    try:
+        if action == "enable":
+            fcm.register_portal(session, role, data.get("fid"))
+            # Old VAPID bindings are no longer needed after successful registration.
+            if role == "customer":
+                service.disable_customer_push(session)
+            return Response({"subscribed": True}, headers={"Cache-Control": "no-store"})
+        if action == "test":
+            if not fcm.test_enabled():
+                return Response({"detail": "Test notifications are disabled."}, status=403)
+            if not fcm.test_current_portal(session, role):
+                return Response({"detail": "Firebase could not accept the test. Check backend configuration and logs."}, status=503)
+            return Response({"sent": True, "detail": "Test sent to Firebase. Check this device."})
+    except ValueError as error:
+        return Response({"detail": str(error)}, status=400)
+    return Response({"detail": "Choose enable, disable or test."}, status=400)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsCustomer])
+def customer_fcm(request):
+    return _portal_fcm(request, "customer")
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsMarketplaceAdmin])
+def admin_fcm(request):
+    return _portal_fcm(request, "admin")
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsContractor])
+def contractor_fcm(request):
+    return _portal_fcm(request, "contractor")
+
+
 urlpatterns = [
     path("admin/notifications/", admin_notifications),
     path("admin/notifications/read/", admin_read),
     path("contractor/notifications/", contractor_notifications),
     path("contractor/notifications/read/", contractor_read),
     path("notifications/push/", customer_push),
+    path("notifications/fcm/", customer_fcm),
+    path("admin/notifications/fcm/", admin_fcm),
+    path("contractor/notifications/fcm/", contractor_fcm),
 ]

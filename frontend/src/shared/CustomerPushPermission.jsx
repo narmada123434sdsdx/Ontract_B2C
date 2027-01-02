@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import "./portal-notifications.css";
+import FirebaseCustomerPushPermission from "./FirebaseCustomerPushPermission";
+import { USE_FIREBASE_PUSH } from "./firebasePush";
 
 const WORKER = "/ontract-push-worker.js";
 const MANIFEST = "/ontract-push.webmanifest";
@@ -70,6 +72,7 @@ export default function CustomerPushPermission({ user, api, showSettings = false
   }, []);
 
   useEffect(() => {
+    if (USE_FIREBASE_PUSH) return;
     active.current = true;
     let cancelled = false;
     setEnabled(false);
@@ -164,6 +167,7 @@ export default function CustomerPushPermission({ user, api, showSettings = false
     }
   }
 
+  if (USE_FIREBASE_PUSH) return <FirebaseCustomerPushPermission user={user} api={api} showSettings={showSettings} />;
   if (!identity) return null;
   if (enabled && !showSettings) return null;
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
