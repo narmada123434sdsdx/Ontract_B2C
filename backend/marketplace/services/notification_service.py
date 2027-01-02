@@ -247,18 +247,13 @@ def notify_contractor(user_id, title, message, section="JOBS", booking_id=None):
     _on_commit(deliver)
 
 
-def _customer_event(booking, kind):
-    customer_user_id = booking.customer.user_id
-    _on_commit(lambda: firebase_push_service.send_customer_push(customer_user_id, kind))
-
-
-def booking_confirmed(booking):
-    notify_admin("Booking confirmed", f"Booking {booking.booking_reference} was confirmed.",
-                 booking_id=booking.pk)
-    _customer_event(booking, "booking_confirmed")
-
-
-def contractor_assigned(booking, contractor):
+def contractor_assigned(booking, contractor, response_deadline=None):
+    deadline = (
+        f" Respond by {timezone.localtime(response_deadline):%d %b at %I:%M %p IST}; "
+        "the booking will then be offered to another contractor."
+        if response_deadline else
+        " Review and accept or decline the booking."
+    )
     notify_contractor(
         contractor.user_id, "New job assigned",
         f"Booking {booking.booking_reference} is offered to you.{deadline}",
@@ -280,6 +275,14 @@ def contractor_offer_withdrawn(booking, contractor):
         contractor.user_id,
         "Booking offer withdrawn",
         f"The offer for booking {booking.booking_reference} was withdrawn by Ontract admin. It is no longer assigned to you.",
+        booking_id=booking.pk,
+    )
+
+
+def auto_assignment_exhausted(booking, reason="No available contractor accepted the offer."):
+    notify_admin(
+        "Automatic assignment needs admin review",
+        f"Automatic assignment for booking {booking.booking_reference} ended. {reason} Admin action is required.",
         booking_id=booking.pk,
     )
 

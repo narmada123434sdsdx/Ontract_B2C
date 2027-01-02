@@ -129,8 +129,7 @@ def notify_booking_customer(booking, contractor=None):
     _send_booking_email(booking.pk, subject, message, recipient)
 
 
-def notify_assigned_contractor(booking, contractor):
-    portal_notifications.contractor_assigned(booking, contractor)
+def notify_assigned_contractor(booking, contractor, response_deadline=None):
     subject = f"Ontract | Booking {booking.booking_reference} assigned to you"
     details = f"Work details: {booking.specifications}\n" if booking.specifications else ""
     message = (
